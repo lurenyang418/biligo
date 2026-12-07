@@ -183,3 +183,67 @@ func TestSplitMediaAtChapterBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestIsAudioNonMonotonicDTS(t *testing.T) {
+	videoAndAudio := &Info{Streams: []Stream{{Type: "video"}, {Type: "audio"}}}
+	audioOnly := &Info{Streams: []Stream{{Type: "audio"}}}
+
+	cases := []struct {
+		name     string
+		stderr   string
+		info     *Info
+		expected streamRequirements
+		want     bool
+	}{
+		{
+			name:     "ffmpeg 7+ audio stream",
+			stderr:   "[aost#0:1/copy @ 0x1] Non-monotonic DTS; previous: 45056, current: 44100",
+			info:     videoAndAudio,
+			expected: streamRequirements{video: true, audio: true},
+			want:     true,
+		},
+		{
+			name:     "ffmpeg 7+ video stream rejected",
+			stderr:   "[vost#0:0/copy @ 0x1] Non-monotonic DTS; previous: 1000, current: 900",
+			info:     videoAndAudio,
+			expected: streamRequirements{video: true, audio: true},
+			want:     false,
+		},
+		{
+			name:     "ffmpeg 6 video+audio muxer audio stream",
+			stderr:   "[mp4 @ 0x55f3afb76380] Non-monotonic DTS in output stream 0:1; previous: 45056, current: 44100; Error muxing a packet",
+			info:     videoAndAudio,
+			expected: streamRequirements{video: true, audio: true},
+			want:     true,
+		},
+		{
+			name:     "ffmpeg 6 video+audio muxer video stream rejected",
+			stderr:   "[mp4 @ 0x55f3afb76380] Non-monotonic DTS in output stream 0:0; previous: 1000, current: 900; Error muxing a packet",
+			info:     videoAndAudio,
+			expected: streamRequirements{video: true, audio: true},
+			want:     false,
+		},
+		{
+			name:     "ffmpeg 6 audio-only muxer audio stream",
+			stderr:   "[mp4 @ 0x55bf584b5580] Non-monotonic DTS in output stream 0:0; previous: 45056, current: 44100; Error muxing a packet",
+			info:     audioOnly,
+			expected: streamRequirements{audio: true, audioOnly: true},
+			want:     true,
+		},
+		{
+			name:     "unrelated error rejected",
+			stderr:   "[mp4 @ 0x1] Invalid data found when processing input",
+			info:     videoAndAudio,
+			expected: streamRequirements{video: true, audio: true},
+			want:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isAudioNonMonotonicDTS(tc.stderr, tc.info, tc.expected); got != tc.want {
+				t.Fatalf("isAudioNonMonotonicDTS() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

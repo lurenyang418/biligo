@@ -64,11 +64,44 @@ func (p *Processor) Concat(ctx context.Context, inputs []string, output string) 
 	}
 	err = p.write(ctx, output, args, expected, 0)
 	var failure *ToolError
-	if expected.audio && errors.As(err, &failure) && strings.Contains(strings.ToLower(failure.Stderr), "non-monoton") &&
-		strings.Contains(failure.Stderr, "[aost") {
+	if errors.As(err, &failure) && isAudioNonMonotonicDTS(failure.Stderr, first, expected) {
 		// Independently encoded AAC segments can overlap at the join because of encoder priming.
 		args = append(args, "-c:a", "aac", "-b:a", "256k", "-af", "aresample=async=1:first_pts=0")
 		return p.write(ctx, output, args, expected, 0)
 	}
 	return err
+}
+
+func isAudioNonMonotonicDTS(stderr string, info *Info, expected streamRequirements) bool {
+	if !expected.audio {
+		return false
+	}
+	lower := strings.ToLower(stderr)
+	if !strings.Contains(lower, "non-monoton") {
+		return false
+	}
+	if strings.Contains(stderr, "[aost") {
+		return true
+	}
+	if strings.Contains(stderr, "[vost") || info == nil {
+		return false
+	}
+	// FFmpeg 6.x reports muxer-level stream indices ("[mp4 @ ...] Non-monotonic DTS in output stream 0:1")
+	// rather than "[aost#0:1/copy ...]". Concat maps video streams before audio streams (-map 0:v? -map 0:a?).
+	videoStreams := 0
+	audioStreams := 0
+	for _, stream := range info.Streams {
+		switch stream.Type {
+		case "video":
+			videoStreams++
+		case "audio":
+			audioStreams++
+		}
+	}
+	for i := 0; i < audioStreams; i++ {
+		if strings.Contains(lower, fmt.Sprintf("output stream 0:%d", videoStreams+i)) {
+			return true
+		}
+	}
+	return false
 }
