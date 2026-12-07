@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<link rel="icon" href="/favicon.png" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)" />
+		<meta name="description" content="B站视频同步下载管理工具" />
+
+		<script>
+			(() => {
+				try {
+					const storedTheme = localStorage.getItem('theme');
+					const theme =
+						storedTheme === 'light' || storedTheme === 'dark' || storedTheme === 'system'
+							? storedTheme
+							: 'system';
+					const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+					const shouldBeDark = theme === 'dark' || (theme === 'system' && prefersDark);
+					const root = document.documentElement;
+					root.classList.toggle('dark', shouldBeDark);
+					root.style.colorScheme = shouldBeDark ? 'dark' : 'light';
+				} catch {
+					// 保持默认浅色首屏，后续由 Svelte 主题初始化接管。
+				}
+			})();
+		</script>
+	</head>
+	<body>
+		<div id="app" style="display: contents"></div>
+		<script type="module" src="/src/main.ts"></script>
+	</body>
+</html>

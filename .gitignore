@@ -1,0 +1,14 @@
+/bin/
+/dist/
+/web/build/
+/web/node_modules/
+/data/
+/media/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.env.*
+!.env.example
+.DS_Store
+/tmp/

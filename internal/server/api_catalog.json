@@ -1,0 +1,487 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/video-sources",
+    "handler": "get_video_sources"
+  },
+  {
+    "method": "GET",
+    "path": "/api/video-sources/live",
+    "handler": "stream_video_sources"
+  },
+  {
+    "method": "POST",
+    "path": "/api/video-sources",
+    "handler": "add_video_source"
+  },
+  {
+    "method": "GET",
+    "path": "/api/video-sources/bangumi/list",
+    "handler": "get_bangumi_sources_for_merge"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/video-sources/{source_type}/{id}/enabled",
+    "handler": "update_video_source_enabled"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/video-sources/{source_type}/{id}/scan-deleted",
+    "handler": "update_video_source_scan_deleted"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/video-sources/{source_type}/{id}/scan-deleted-once",
+    "handler": "update_video_source_scan_deleted_once"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/video-sources/{source_type}/{id}/download-options",
+    "handler": "update_video_source_download_options"
+  },
+  {
+    "method": "POST",
+    "path": "/api/video-sources/{source_type}/{id}/retry-charge-videos",
+    "handler": "retry_charge_videos_for_source"
+  },
+  {
+    "method": "POST",
+    "path": "/api/video-sources/{source_type}/{id}/reset-path",
+    "handler": "reset_video_source_path"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/video-sources/{source_type}/{id}",
+    "handler": "delete_video_source"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/video-sources/submission/{id}/selected-videos",
+    "handler": "update_submission_selected_videos"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/video-sources/{source_type}/{id}/keyword-filters",
+    "handler": "update_video_source_keyword_filters"
+  },
+  {
+    "method": "GET",
+    "path": "/api/video-sources/{source_type}/{id}/keyword-filters",
+    "handler": "get_video_source_keyword_filters"
+  },
+  {
+    "method": "POST",
+    "path": "/api/validate-regex",
+    "handler": "validate_regex_pattern"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ai-rename/clear-cache",
+    "handler": "clear_ai_rename_cache"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ai-rename/clear-cache/{source_type}/{id}",
+    "handler": "clear_ai_rename_cache_for_source"
+  },
+  {
+    "method": "POST",
+    "path": "/api/{source_type}/{id}/ai-rename-history",
+    "handler": "ai_rename_history"
+  },
+  {
+    "method": "GET",
+    "path": "/api/videos",
+    "handler": "get_videos"
+  },
+  {
+    "method": "GET",
+    "path": "/api/videos/live",
+    "handler": "stream_videos"
+  },
+  {
+    "method": "GET",
+    "path": "/api/videos/{id}",
+    "handler": "get_video"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/videos/{id}",
+    "handler": "delete_video"
+  },
+  {
+    "method": "POST",
+    "path": "/api/videos/{id}/refresh-danmaku",
+    "handler": "refresh_video_danmaku"
+  },
+  {
+    "method": "POST",
+    "path": "/api/videos/{id}/reset",
+    "handler": "reset_video"
+  },
+  {
+    "method": "POST",
+    "path": "/api/videos/{id}/update-status",
+    "handler": "update_video_status"
+  },
+  {
+    "method": "POST",
+    "path": "/api/pages/{id}/refresh-danmaku",
+    "handler": "refresh_page_danmaku"
+  },
+  {
+    "method": "POST",
+    "path": "/api/videos/reset-all",
+    "handler": "reset_all_videos"
+  },
+  {
+    "method": "POST",
+    "path": "/api/videos/reset-specific-tasks",
+    "handler": "reset_specific_tasks"
+  },
+  {
+    "method": "GET",
+    "path": "/api/dashboard",
+    "handler": "get_dashboard_data"
+  },
+  {
+    "method": "GET",
+    "path": "/api/queue/live",
+    "handler": "stream_queue_status"
+  },
+  {
+    "method": "POST",
+    "path": "/api/reload-config",
+    "handler": "reload_config"
+  },
+  {
+    "method": "GET",
+    "path": "/api/config",
+    "handler": "get_config"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/config",
+    "handler": "update_config"
+  },
+  {
+    "method": "POST",
+    "path": "/api/config/name-preview",
+    "handler": "preview_filename_templates"
+  },
+  {
+    "method": "GET",
+    "path": "/api/config/item/{key}",
+    "handler": "get_config_item"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/config/item/{key}",
+    "handler": "inline handler"
+  },
+  {
+    "method": "POST",
+    "path": "/api/config/batch",
+    "handler": "inline handler"
+  },
+  {
+    "method": "POST",
+    "path": "/api/config/reload",
+    "handler": "inline handler"
+  },
+  {
+    "method": "GET",
+    "path": "/api/config/history",
+    "handler": "get_config_history"
+  },
+  {
+    "method": "GET",
+    "path": "/api/config/migration/status",
+    "handler": "get_config_migration_status"
+  },
+  {
+    "method": "POST",
+    "path": "/api/config/migrate",
+    "handler": "migrate_config_schema"
+  },
+  {
+    "method": "POST",
+    "path": "/api/config/validate",
+    "handler": "validate_config"
+  },
+  {
+    "method": "GET",
+    "path": "/api/config/hot-reload/status",
+    "handler": "get_hot_reload_status"
+  },
+  {
+    "method": "GET",
+    "path": "/api/setup/check",
+    "handler": "check_initial_setup"
+  },
+  {
+    "method": "POST",
+    "path": "/api/setup/auth-token",
+    "handler": "setup_auth_token"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/credential",
+    "handler": "update_credential"
+  },
+  {
+    "method": "POST",
+    "path": "/api/credential/test-refresh",
+    "handler": "test_credential_refresh"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/qr/generate",
+    "handler": "generate_qr_code"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/qr/poll",
+    "handler": "poll_qr_status"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/current-user",
+    "handler": "get_current_user"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/clear-credential",
+    "handler": "clear_credential"
+  },
+  {
+    "method": "GET",
+    "path": "/api/bangumi/seasons/{season_id}",
+    "handler": "get_bangumi_seasons"
+  },
+  {
+    "method": "GET",
+    "path": "/api/pugv/up-courses",
+    "handler": "get_pugv_up_courses"
+  },
+  {
+    "method": "GET",
+    "path": "/api/search",
+    "handler": "search_bilibili"
+  },
+  {
+    "method": "GET",
+    "path": "/api/user/favorites",
+    "handler": "get_user_favorites"
+  },
+  {
+    "method": "GET",
+    "path": "/api/user/{uid}/favorites",
+    "handler": "get_user_favorites_by_uid"
+  },
+  {
+    "method": "GET",
+    "path": "/api/favorite/{fid}/validate",
+    "handler": "validate_favorite"
+  },
+  {
+    "method": "GET",
+    "path": "/api/user/collections/{mid}",
+    "handler": "get_user_collections"
+  },
+  {
+    "method": "GET",
+    "path": "/api/user/followings",
+    "handler": "get_user_followings"
+  },
+  {
+    "method": "GET",
+    "path": "/api/user/subscribed-collections",
+    "handler": "get_subscribed_collections"
+  },
+  {
+    "method": "GET",
+    "path": "/api/submission/{up_id}/videos",
+    "handler": "get_submission_videos"
+  },
+  {
+    "method": "GET",
+    "path": "/api/logs",
+    "handler": "get_logs"
+  },
+  {
+    "method": "GET",
+    "path": "/api/logs/stream",
+    "handler": "stream_logs"
+  },
+  {
+    "method": "GET",
+    "path": "/api/logs/files",
+    "handler": "get_log_files"
+  },
+  {
+    "method": "GET",
+    "path": "/api/logs/download",
+    "handler": "download_log_file"
+  },
+  {
+    "method": "GET",
+    "path": "/api/queue-status",
+    "handler": "get_queue_status"
+  },
+  {
+    "method": "GET",
+    "path": "/api/downloads/progress",
+    "handler": "get_downloads_progress"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/queue/tasks/{task_id}",
+    "handler": "cancel_queue_task"
+  },
+  {
+    "method": "GET",
+    "path": "/api/proxy/image",
+    "handler": "proxy_image"
+  },
+  {
+    "method": "GET",
+    "path": "/api/task-control/status",
+    "handler": "get_task_control_status"
+  },
+  {
+    "method": "POST",
+    "path": "/api/task-control/pause",
+    "handler": "pause_scanning_endpoint"
+  },
+  {
+    "method": "POST",
+    "path": "/api/task-control/resume",
+    "handler": "resume_scanning_endpoint"
+  },
+  {
+    "method": "POST",
+    "path": "/api/task-control/refresh",
+    "handler": "refresh_scanning_endpoint"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ingest/latest",
+    "handler": "get_latest_ingests"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ingest/recent",
+    "handler": "get_recent_ingests"
+  },
+  {
+    "method": "POST",
+    "path": "/api/notification/test",
+    "handler": "test_notification_handler"
+  },
+  {
+    "method": "POST",
+    "path": "/api/proxy/test",
+    "handler": "test_proxy_handler"
+  },
+  {
+    "method": "GET",
+    "path": "/api/config/notification",
+    "handler": "get_notification_config"
+  },
+  {
+    "method": "POST",
+    "path": "/api/config/notification",
+    "handler": "update_notification_config"
+  },
+  {
+    "method": "GET",
+    "path": "/api/notification/status",
+    "handler": "get_notification_status"
+  },
+  {
+    "method": "POST",
+    "path": "/api/test/risk-control",
+    "handler": "test_risk_control_handler"
+  },
+  {
+    "method": "GET",
+    "path": "/api/database/status",
+    "handler": "get_database_status"
+  },
+  {
+    "method": "POST",
+    "path": "/api/database/maintenance",
+    "handler": "run_database_maintenance"
+  },
+  {
+    "method": "GET",
+    "path": "/api/database/backups",
+    "handler": "get_database_backups"
+  },
+  {
+    "method": "POST",
+    "path": "/api/database/restore",
+    "handler": "restore_database"
+  },
+  {
+    "method": "POST",
+    "path": "/api/database/restore-upload",
+    "handler": "restore_database_upload"
+  },
+  {
+    "method": "GET",
+    "path": "/api/videos/stream/{video_id}",
+    "handler": "stream_video"
+  },
+  {
+    "method": "GET",
+    "path": "/api/videos/{video_id}/cover",
+    "handler": "get_video_local_cover"
+  },
+  {
+    "method": "GET",
+    "path": "/api/videos/{video_id}/play-info",
+    "handler": "get_video_play_info"
+  },
+  {
+    "method": "GET",
+    "path": "/api/videos/{video_id}/bvid",
+    "handler": "get_video_bvid"
+  },
+  {
+    "method": "GET",
+    "path": "/api/videos/proxy-stream",
+    "handler": "proxy_video_stream"
+  },
+  {
+    "method": "GET",
+    "path": "/api/updates/beta",
+    "handler": "get_beta_image_update_status"
+  },
+  {
+    "method": "GET",
+    "path": "/captcha",
+    "handler": "serve_captcha_page"
+  },
+  {
+    "method": "GET",
+    "path": "/api/captcha/info",
+    "handler": "get_captcha_info"
+  },
+  {
+    "method": "POST",
+    "path": "/api/captcha/submit",
+    "handler": "submit_captcha_result"
+  },
+  {
+    "method": "POST",
+    "path": "/api/pages/{id}/download",
+    "handler": "queuePageDownload"
+  },
+  {
+    "method": "GET",
+    "path": "/api/downloads/tasks/{task_id}",
+    "handler": "pageDownloadState"
+  }
+]

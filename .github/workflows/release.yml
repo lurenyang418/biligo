@@ -1,0 +1,231 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel for manual image publish
+        required: true
+        default: dev
+        type: choice
+        options:
+          - stable
+          - beta
+          - dev
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
+      - name: Check, lint, and build frontend
+        run: |
+          npm --prefix web ci
+          npm --prefix web run check
+          npm --prefix web run lint
+          npm --prefix web run build
+
+      - name: Go vet and test
+        env:
+          BILIGO_VERIFY_WEB: "1"
+          BILIGO_MEDIA_TEST: "1"
+        run: |
+          go vet ./cmd/... ./internal/... ./web
+          go test -race -count=1 ./cmd/... ./internal/... ./web
+
+  publish:
+    name: Build & Push GHCR Image
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_repository: ${{ steps.release.outputs.image_repository }}
+      channel: ${{ steps.release.outputs.channel }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      built_at: ${{ steps.release.outputs.built_at }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve release metadata
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          repo_lower="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          image_repository="ghcr.io/${repo_lower}"
+          built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            channel="$INPUT_CHANNEL"
+            version="${channel}-${GITHUB_SHA::7}"
+          else
+            version="$REF_NAME"
+            case "$REF_NAME" in
+              *-dev* | *dev*)
+                channel="dev"
+                ;;
+              *-*)
+                channel="beta"
+                ;;
+              *)
+                channel="stable"
+                ;;
+            esac
+          fi
+
+          if [ "$channel" = "stable" ]; then
+            prerelease="false"
+          else
+            prerelease="true"
+          fi
+
+          {
+            echo "image_repository=${image_repository}"
+            echo "channel=${channel}"
+            echo "version=${version}"
+            echo "prerelease=${prerelease}"
+            echo "built_at=${built_at}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.release.outputs.image_repository }}
+          flavor: |
+            latest=false
+          tags: |
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.release.outputs.channel == 'stable' }}
+            type=raw,value=latest,enable=${{ steps.release.outputs.channel == 'stable' }}
+            type=raw,value=beta,enable=${{ steps.release.outputs.channel == 'beta' }}
+            type=raw,value=dev,enable=${{ steps.release.outputs.channel == 'dev' }}
+          labels: |
+            org.opencontainers.image.created=${{ steps.release.outputs.built_at }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=Go + Svelte 5 Bilibili video sync and download manager
+
+      - name: Build and push multi-arch image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BILIGO_VERSION=${{ steps.release.outputs.version }}
+            BILIGO_IMAGE_REPOSITORY=${{ steps.release.outputs.image_repository }}
+            BILIGO_RELEASE_CHANNEL=${{ steps.release.outputs.channel }}
+            BILIGO_IMAGE_BUILT_AT=${{ steps.release.outputs.built_at }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    name: Create GitHub Release
+    needs: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          IMAGE_REPO: ${{ needs.publish.outputs.image_repository }}
+          CHANNEL: ${{ needs.publish.outputs.channel }}
+          PRERELEASE: ${{ needs.publish.outputs.prerelease }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          BUILT_AT: ${{ needs.publish.outputs.built_at }}
+        run: |
+          channel_tag="latest"
+          if [ "$CHANNEL" = "beta" ]; then
+            channel_tag="beta"
+          elif [ "$CHANNEL" = "dev" ]; then
+            channel_tag="dev"
+          fi
+
+          notes="$(cat <<EOF
+          ## Docker Image (GHCR)
+
+          \`\`\`sh
+          docker pull ${IMAGE_REPO}:${TAG}
+          docker pull ${IMAGE_REPO}:${channel_tag}
+          \`\`\`
+
+          - Platforms: \`linux/amd64\`, \`linux/arm64\`
+          - Channel: \`${CHANNEL}\`
+          - Built at: \`${BUILT_AT}\`
+          - Digest: \`${DIGEST}\`
+          EOF
+          )"
+
+          args=(--title "$TAG" --notes "$notes")
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" "${args[@]}"
+          else
+            gh release create "$TAG" --generate-notes "${args[@]}"
+          fi
