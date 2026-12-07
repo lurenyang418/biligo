@@ -186,7 +186,19 @@ func (db *DB) InitializeCatalog(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := repairCompletedVideoStatus(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+func repairCompletedVideoStatus(ctx context.Context, tx *sql.Tx) error {
+	completed := videoAllSlotsMask | statusComplete
+	_, err := tx.ExecContext(ctx, `UPDATE video SET download_status=?
+		WHERE download_status=? AND EXISTS (SELECT 1 FROM page p WHERE p.video_id=video.id)
+		AND NOT EXISTS (SELECT 1 FROM page p WHERE p.video_id=video.id AND (p.download_status & 511)<>511)`,
+		completed, videoPageStatusMask)
+	return err
 }
 
 func applyCatalogMigration(ctx context.Context, tx *sql.Tx, version, schema string) error {

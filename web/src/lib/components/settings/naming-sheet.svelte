@@ -4,7 +4,6 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 	import { CustomSelect } from '$lib/components/ui/select';
-	import { SheetFooter } from '$lib/components/ui/sheet';
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
 	import SectionHeader from '$lib/components/section-header.svelte';
 	import { EyeIcon } from '@lucide/svelte';
@@ -112,9 +111,9 @@
 			e.preventDefault();
 			onSave();
 		}}
-		class="flex flex-col {isMobile ? 'h-[calc(90vh-8rem)]' : 'h-[calc(100vh-12rem)]'}"
+		class="flex flex-col"
 	>
-		<div class="min-h-0 flex-1 space-y-6 overflow-y-auto {isMobile ? 'px-4 py-4' : 'px-6 py-6'}">
+		<div class="space-y-6 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
 			<SectionHeader title="文件命名模板" titleTooltip="配置视频、分页和番剧的命名模板与变量规则。">
 				{#snippet actions()}
 					<button
@@ -542,13 +541,21 @@
 				</div>
 			</div>
 		</div>
-		<SheetFooter class={isMobile ? 'pb-safe border-t px-4 pt-3' : 'pb-safe border-t pt-4'}>
-			<Button type="submit" disabled={saving || !store.pageNameValid} class="w-full">
+		<div
+			class="bg-muted/20 flex flex-col items-end gap-1.5 border-t {isMobile
+				? 'px-4 py-3'
+				: 'px-6 py-4'}"
+		>
+			<Button
+				type="submit"
+				disabled={saving || !store.pageNameValid}
+				class={isMobile ? 'w-full' : 'min-w-[120px]'}
+			>
 				{saving ? '保存中...' : '保存设置'}
 			</Button>
 			{#if !store.pageNameValid}
-				<p class="text-center text-xs text-red-500 dark:text-red-400">请修复配置错误后再保存</p>
+				<p class="text-xs text-red-500 dark:text-red-400">请修复配置错误后再保存</p>
 			{/if}
-		</SheetFooter>
+		</div>
 	</form>
 </ResponsiveSheet>

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import { Button } from '$lib/components/ui/button';
-	import { SheetFooter } from '$lib/components/ui/sheet';
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
 	import Loading from '$lib/components/ui/Loading.svelte';
 
@@ -34,11 +33,12 @@
 	{open}
 	{onOpenChange}
 	title="数据库管理"
+	description="查看数据库状态、清理维护与备份恢复"
 	titleTooltip="查看数据库文件信息与各表数据量；可清理缓存、压缩或备份数据库。"
 	{isMobile}
 >
-	<div class="flex flex-col {isMobile ? 'h-[calc(90vh-8rem)]' : 'h-[calc(100vh-12rem)]'}">
-		<div class="min-h-0 flex-1 space-y-6 overflow-y-auto {isMobile ? 'px-4 py-4' : 'px-6 py-6'}">
+	<div class="flex flex-col">
+		<div class="space-y-6 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
 			{#if store.loading && !store.status}
 				<div class="flex justify-center py-12">
 					<Loading />
@@ -237,17 +237,21 @@
 				</div>
 			{/if}
 		</div>
-		<SheetFooter class={isMobile ? 'pb-safe border-t px-4 pt-3' : 'pb-safe border-t pt-4'}>
+		<div
+			class="bg-muted/20 flex items-center justify-end border-t {isMobile
+				? 'px-4 py-3'
+				: 'px-6 py-4'}"
+		>
 			<Button
 				type="button"
 				variant="outline"
 				onclick={() => store.loadStatus()}
 				disabled={store.loading}
-				class="w-full"
+				class={isMobile ? 'w-full' : 'min-w-[120px]'}
 			>
 				{store.loading ? '刷新中...' : '刷新统计'}
 			</Button>
-		</SheetFooter>
+		</div>
 	</div>
 </ResponsiveSheet>
 

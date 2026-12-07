@@ -3,7 +3,6 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
-	import { SheetFooter } from '$lib/components/ui/sheet';
 	import * as Tabs from '$lib/components/ui/tabs';
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
 	import QrLogin from '$lib/components/qr-login.svelte';
@@ -17,18 +16,18 @@
 	export let getProxiedImageUrl: (url: string) => string = () => '';
 </script>
 
-<!-- B站凭证设置抽屉 -->
+<!-- 账号凭证设置面板 -->
 <ResponsiveSheet
 	{open}
 	{onOpenChange}
-	title="B站凭证设置"
-	description="配置B站登录凭证信息"
-	titleTooltip="填写 B 站登录凭证，影响会员画质、互动内容和受限接口访问。"
+	title="账号凭证"
+	description="管理登录凭证或扫码登录"
+	titleTooltip="填写登录凭证，影响会员画质、互动内容和受限接口访问。"
 	{isMobile}
 >
 	<div slot="header">
-		<div class="text-foreground font-semibold">B站凭证设置</div>
-		<div class="text-muted-foreground text-sm">配置B站登录凭证信息</div>
+		<div class="text-foreground text-base font-semibold">账号凭证</div>
+		<div class="text-muted-foreground text-sm">管理登录凭证或扫码登录</div>
 		{#if store.currentUser}
 			<div
 				class="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-800 dark:bg-green-950/20"
@@ -63,27 +62,24 @@
 			</div>
 		{/if}
 	</div>
-	<div class="flex min-h-0 flex-1 flex-col">
-		<Tabs.Root value="manual" class="flex min-h-0 flex-1 flex-col">
-			<Tabs.List
-				class="grid w-full grid-cols-2 {isMobile ? 'mx-4' : 'mx-6'} mt-4"
-				style="width: calc(100% - {isMobile ? '2rem' : '3rem'});"
-			>
-				<Tabs.Trigger value="manual">手动输入凭证</Tabs.Trigger>
-				<Tabs.Trigger value="qr">扫码登录</Tabs.Trigger>
-			</Tabs.List>
+	<div class="flex flex-col">
+		<Tabs.Root value="manual" class="flex flex-col">
+			<div class="{isMobile ? 'px-4' : 'px-6'} pt-4">
+				<Tabs.List class="grid w-full max-w-sm grid-cols-2">
+					<Tabs.Trigger value="manual">手动输入凭证</Tabs.Trigger>
+					<Tabs.Trigger value="qr">扫码登录</Tabs.Trigger>
+				</Tabs.List>
+			</div>
 
-			<Tabs.Content value="manual" class="min-h-0 flex-1">
+			<Tabs.Content value="manual">
 				<form
 					onsubmit={(e) => {
 						e.preventDefault();
 						store.save();
 					}}
-					class="flex h-full flex-col"
+					class="flex flex-col"
 				>
-					<div
-						class="min-h-0 flex-1 space-y-6 overflow-y-auto {isMobile ? 'px-4 py-4' : 'px-6 py-6'}"
-					>
+					<div class="space-y-6 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
 						<div
 							class="rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/20"
 						>
@@ -294,20 +290,24 @@
 							{/if}
 						</div>
 					</div>
-					<SheetFooter class={isMobile ? 'pb-safe border-t px-4 pt-3' : 'pb-safe border-t pt-4'}>
-						<Button type="submit" disabled={store.saving} class="w-full">
+					<div
+						class="bg-muted/20 flex items-center justify-end border-t {isMobile
+							? 'px-4 py-3'
+							: 'px-6 py-4'}"
+					>
+						<Button
+							type="submit"
+							disabled={store.saving}
+							class={isMobile ? 'w-full' : 'min-w-[120px]'}
+						>
 							{store.saving ? '保存中...' : '保存凭证'}
 						</Button>
-					</SheetFooter>
+					</div>
 				</form>
 			</Tabs.Content>
 
-			<Tabs.Content value="qr" class="min-h-0 flex-1">
-				<div
-					class="flex h-full min-h-0 flex-col overflow-y-auto {isMobile
-						? 'px-4 py-4'
-						: 'px-6 py-6'}"
-				>
+			<Tabs.Content value="qr">
+				<div class="flex flex-col {isMobile ? 'px-4 py-4' : 'px-6 py-6'}">
 					<div class="mx-auto w-full max-w-md">
 						<QrLogin
 							onLoginSuccess={store.handleQrLoginSuccess}

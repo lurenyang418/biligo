@@ -12,7 +12,13 @@ import (
 
 const DownloadFavoritePageTask = "download_favorite_page"
 
-const pageMediaStatusMask uint32 = 7 << 3
+const (
+	pageMediaStatusMask uint32 = 7 << 3
+	videoAllSlotsMask   uint32 = 0x7fff
+	videoCoverSlotMask  uint32 = 7
+	videoInfoSlotMask   uint32 = 7 << 3
+	videoAuthorSlots    uint32 = (7 << 6) | (7 << 9)
+)
 
 var ErrDownloadUnavailable = errors.New("此分 P 目前无法下载")
 
@@ -168,10 +174,11 @@ func (db *DB) RecordPageDownload(ctx context.Context, job Task, page DownloadPag
 	if n != 1 {
 		return ErrDownloadUnavailable
 	}
-	// The high video status slot summarizes successful media transfers.
-	if _, err := tx.ExecContext(ctx, `UPDATE video SET total_file_size_bytes=NULL,path=CASE WHEN path='' THEN ? ELSE path END,
-		download_status=CASE WHEN NOT EXISTS (SELECT 1 FROM page WHERE video_id=? AND (download_status & 56)<>56)
-		THEN (download_status & ~28672) | 28672 ELSE download_status END WHERE id=?`, filepath.Dir(name), page.VideoID, page.VideoID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE video SET total_file_size_bytes=NULL,path=CASE WHEN path='' THEN ? ELSE path END WHERE id=?`,
+		filepath.Dir(name), page.VideoID); err != nil {
+		return err
+	}
+	if err := syncVideoDownloadStatus(ctx, tx, page.VideoID, page.AudioOnly && page.M4AOnly); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE task_queue SET progress_done=?,progress_total=? WHERE public_id=?`, size, size, job.ID); err != nil {
@@ -185,6 +192,64 @@ func (db *DB) RecordPageDownload(ctx context.Context, job Task, page DownloadPag
 		}
 	}
 	return tx.Commit()
+}
+
+func syncVideoDownloadStatus(ctx context.Context, tx *sql.Tx, videoID int32, skipSidecars bool) error {
+	var current uint32
+	if err := tx.QueryRowContext(ctx, `SELECT download_status FROM video WHERE id=?`, videoID).Scan(&current); err != nil {
+		return err
+	}
+	var total, mediaDone, coverDone, coverFailed, nfoDone, nfoFailed int
+	if err := tx.QueryRowContext(ctx, `SELECT
+		COUNT(*),
+		COALESCE(SUM(CASE WHEN (download_status & 56)=56 THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN (download_status & 7)=7 THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN (download_status & 7) BETWEEN 1 AND 6 THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN (download_status & 448)=448 THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ((download_status >> 6) & 7) BETWEEN 1 AND 6 THEN 1 ELSE 0 END), 0)
+		FROM page WHERE video_id=?`, videoID).Scan(&total, &mediaDone, &coverDone, &coverFailed, &nfoDone, &nfoFailed); err != nil {
+		return err
+	}
+	if total == 0 {
+		return nil
+	}
+
+	next := current
+	allMedia := mediaDone == total
+	if allMedia {
+		next = (next &^ videoPageStatusMask) | videoPageStatusMask
+	}
+
+	switch {
+	case skipSidecars && allMedia:
+		next = (next &^ (videoCoverSlotMask | videoInfoSlotMask)) | videoCoverSlotMask | videoInfoSlotMask
+	default:
+		if coverDone == total {
+			next = (next &^ videoCoverSlotMask) | videoCoverSlotMask
+		} else if coverFailed > 0 {
+			next = (next &^ videoCoverSlotMask) | 1
+		}
+		if nfoDone == total {
+			next = (next &^ videoInfoSlotMask) | videoInfoSlotMask
+		} else if nfoFailed > 0 {
+			next = (next &^ videoInfoSlotMask) | (1 << 3)
+		}
+	}
+
+	if allMedia && (next&videoCoverSlotMask) == videoCoverSlotMask && (next&videoInfoSlotMask) == videoInfoSlotMask {
+		next |= videoAuthorSlots
+	}
+	if (next & videoAllSlotsMask) == videoAllSlotsMask {
+		next |= statusComplete
+	} else {
+		next &^= statusComplete
+	}
+
+	if next == current {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE video SET download_status=? WHERE id=?`, next, videoID)
+	return err
 }
 
 type ActiveDownload struct {

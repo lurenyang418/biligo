@@ -1,8 +1,6 @@
 <script lang="ts">
-	import * as AlertDialog from '$lib/components/ui/alert-dialog';
-
 	export let open: boolean = false;
-	export let onOpenChange: (open: boolean) => void;
+	export let onOpenChange: (open: boolean) => void = () => {};
 	export let title: string;
 	export let description: string = '';
 	export let titleTooltip: string = '';
@@ -11,16 +9,16 @@
 
 	let className: string = '';
 	export { className as class };
+
+	$: void onOpenChange;
 </script>
 
-<AlertDialog.Root {open} {onOpenChange}>
-	<AlertDialog.Content
-		class="{isMobile
-			? 'h-[90vh]'
-			: 'h-[calc(100vh-2rem)] sm:max-w-5xl'} flex w-full flex-col gap-0 overflow-hidden p-0 [&>button]:hidden {className}"
+{#if open}
+	<section
+		class="bg-card relative flex w-full flex-col overflow-hidden rounded-xl border shadow-sm {className}"
 	>
 		{#if backgroundImage}
-			<div class="absolute inset-0 z-0 overflow-hidden">
+			<div class="pointer-events-none absolute inset-0 z-0 overflow-hidden">
 				<img
 					src={backgroundImage}
 					alt="背景"
@@ -32,34 +30,21 @@
 			</div>
 		{/if}
 
-		<AlertDialog.Header class="{isMobile ? 'border-b p-4' : 'border-b p-6'} relative z-10">
-			<div class="flex flex-col gap-1.5 pr-8">
+		<header class="relative z-10 border-b {isMobile ? 'px-4 py-3.5' : 'px-6 py-4'}">
+			<div class="flex flex-col gap-1">
 				<slot name="header">
-					<AlertDialog.Title title={titleTooltip || undefined}>{title}</AlertDialog.Title>
+					<h2 class="text-foreground text-base font-semibold" title={titleTooltip || undefined}>
+						{title}
+					</h2>
 					{#if description}
-						<AlertDialog.Description>{description}</AlertDialog.Description>
+						<p class="text-muted-foreground text-sm">{description}</p>
 					{/if}
 				</slot>
 			</div>
-			<button
-				onclick={() => onOpenChange(false)}
-				class="ring-offset-background focus:ring-ring absolute top-2 right-2 rounded-sm p-1 opacity-70 transition-opacity hover:bg-gray-100 hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-none disabled:pointer-events-none dark:hover:bg-gray-800"
-				type="button"
-			>
-				<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-					<path
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						stroke-width="2"
-						d="M6 18L18 6M6 6l12 12"
-					/>
-				</svg>
-				<span class="sr-only">关闭</span>
-			</button>
-		</AlertDialog.Header>
+		</header>
 
-		<div class="relative z-10 flex min-h-0 flex-1 flex-col">
+		<div class="relative z-10 flex flex-col">
 			<slot />
 		</div>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+	</section>
+{/if}

@@ -55,5 +55,8 @@ func (db *DB) RecordPageMediaSidecars(ctx context.Context, job Task, page Downlo
 	if updated != 1 {
 		return ErrDownloadUnavailable
 	}
+	if err := syncVideoDownloadStatus(ctx, tx, page.VideoID, false); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

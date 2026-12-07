@@ -2,7 +2,6 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
-	import { SheetFooter } from '$lib/components/ui/sheet';
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
 
 	import type { MainConfigStore } from '$lib/stores/settings/config.svelte';
@@ -13,12 +12,12 @@
 	export let isMobile = false;
 </script>
 
-<!-- 系统设置抽屉 -->
+<!-- 常规与代理设置面板 -->
 <ResponsiveSheet
 	{open}
 	{onOpenChange}
-	title="系统设置"
-	description="扫描间隔、代理与快捷订阅路径设置"
+	title="常规与代理"
+	description="扫描间隔、网络代理与快捷订阅路径设置"
 	titleTooltip="调整扫描间隔、网络代理、路径模板和基础系统行为。"
 	{isMobile}
 >
@@ -27,9 +26,9 @@
 			e.preventDefault();
 			store.save();
 		}}
-		class="flex flex-col {isMobile ? 'h-[calc(90vh-8rem)]' : 'h-[calc(100vh-12rem)]'}"
+		class="flex flex-col"
 	>
-		<div class="min-h-0 flex-1 space-y-4 overflow-y-auto {isMobile ? 'px-4 py-4' : 'px-6 py-6'}">
+		<div class="space-y-4 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
 			<!-- Basic System Settings -->
 			<div class="mt-2 space-y-4">
 				<h3 class="text-base font-semibold">基本系统设置</h3>
@@ -147,10 +146,14 @@
 				</div>
 			</div>
 		</div>
-		<SheetFooter class={isMobile ? 'pb-safe border-t px-4 pt-3' : 'pb-safe border-t pt-4'}>
-			<Button type="submit" disabled={store.saving} class="w-full">
+		<div
+			class="bg-muted/20 flex items-center justify-end border-t {isMobile
+				? 'px-4 py-3'
+				: 'px-6 py-4'}"
+		>
+			<Button type="submit" disabled={store.saving} class={isMobile ? 'w-full' : 'min-w-[120px]'}>
 				{store.saving ? '保存中...' : '保存设置'}
 			</Button>
-		</SheetFooter>
+		</div>
 	</form>
 </ResponsiveSheet>

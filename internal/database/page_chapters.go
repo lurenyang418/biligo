@@ -64,9 +64,11 @@ func (db *DB) RecordPageChapters(ctx context.Context, job Task, page DownloadPag
 	if mediaDir == "" {
 		mediaDir = filepath.Dir(chapters[0].Path)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE video SET total_file_size_bytes=?,path=CASE WHEN path='' THEN ? ELSE path END,
-		download_status=(download_status & ~28672) | 28672 WHERE id=?`,
+	if _, err := tx.ExecContext(ctx, `UPDATE video SET total_file_size_bytes=?,path=CASE WHEN path='' THEN ? ELSE path END WHERE id=?`,
 		size, mediaDir, page.VideoID); err != nil {
+		return err
+	}
+	if err := syncVideoDownloadStatus(ctx, tx, page.VideoID, page.AudioOnly && page.M4AOnly); err != nil {
 		return err
 	}
 	if db.LegacyCatalog {
