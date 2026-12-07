@@ -2,8 +2,10 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
+	import { Switch } from '$lib/components/ui/switch';
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
-
+	import GaugeIcon from '@lucide/svelte/icons/gauge';
+	import LayersIcon from '@lucide/svelte/icons/layers';
 	import type { MainConfigStore } from '$lib/stores/settings/config.svelte';
 
 	export let store: MainConfigStore;
@@ -12,12 +14,12 @@
 	export let isMobile = false;
 </script>
 
-<!-- 下载设置抽屉 -->
+<!-- 下载设置抽屉 / 内联面板 -->
 <ResponsiveSheet
 	{open}
 	{onOpenChange}
 	title="下载设置"
-	description="并行下载、并发控制、速率限制配置"
+	description="多线程下载、并发数量与 API 速率限制"
 	titleTooltip="控制下载并发、速率限制、任务执行方式和下载器行为。"
 	{isMobile}
 >
@@ -29,132 +31,190 @@
 		class="flex flex-col"
 	>
 		<div class="space-y-4 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
-			<div class="mt-2 space-y-4">
-				<h3 class="text-base font-semibold">下载配置</h3>
-
-				<div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 md:grid-cols-4">
-					<div class="flex items-center space-x-2 md:pb-2">
-						<input
-							type="checkbox"
-							id="parallel-download"
-							bind:checked={store.parallelDownloadEnabled}
-							class="text-primary focus:ring-primary h-4 w-4 rounded border-gray-300"
-						/>
-						<Label
-							for="parallel-download"
-							class="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-						>
-							启用多线程下载
-						</Label>
-					</div>
-
-					{#if store.parallelDownloadEnabled}
-						<div class="space-y-2">
-							<Label for="threads">下载线程数</Label>
-							<Input
-								id="threads"
-								type="number"
-								bind:value={store.parallelDownloadThreads}
-								min="1"
-								max="32"
-								placeholder="4"
-							/>
+			<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+				<!-- 左卡：下载并发 -->
+				<div class="bg-muted/20 flex flex-col justify-between gap-3.5 rounded-xl border p-4">
+					<div class="space-y-3.5">
+						<div class="flex items-center justify-between gap-3">
+							<div
+								class="flex items-center gap-1.5 text-sm font-medium"
+								data-glossary-ignore="true"
+							>
+								<LayersIcon class="text-muted-foreground h-4 w-4" />
+								<span>并发下载</span>
+							</div>
+							<label
+								for="parallel-download"
+								class="flex cursor-pointer items-center gap-2 text-xs"
+								title="关闭后单文件按顺序下载，仍支持断点续传"
+								data-glossary-ignore="true"
+							>
+								<span class="text-muted-foreground" data-glossary-ignore="true">多线程分片</span>
+								<Switch id="parallel-download" bind:checked={store.parallelDownloadEnabled} />
+							</label>
 						</div>
-					{/if}
+
+						<div class="grid grid-cols-3 gap-2.5">
+							<div
+								class="space-y-1.5 transition-opacity {store.parallelDownloadEnabled
+									? ''
+									: 'opacity-50'}"
+							>
+								<Label
+									for="threads"
+									class="text-muted-foreground text-xs"
+									title="单个文件的并发连接数（1–32）"
+									data-glossary-ignore="true"
+								>
+									单文件线程
+								</Label>
+								<Input
+									id="threads"
+									type="number"
+									class="h-9 tabular-nums"
+									bind:value={store.parallelDownloadThreads}
+									disabled={!store.parallelDownloadEnabled}
+									min="1"
+									max="32"
+									placeholder="4"
+								/>
+							</div>
+
+							<div class="space-y-1.5">
+								<Label
+									for="concurrent-video"
+									class="text-muted-foreground text-xs"
+									title="同时处理的视频数量（建议 1–5）"
+									data-glossary-ignore="true"
+								>
+									视频并发
+								</Label>
+								<Input
+									id="concurrent-video"
+									type="number"
+									class="h-9 tabular-nums"
+									bind:value={store.concurrentVideo}
+									min="1"
+									max="10"
+									placeholder="2"
+								/>
+							</div>
+
+							<div class="space-y-1.5">
+								<Label
+									for="concurrent-page"
+									class="text-muted-foreground text-xs"
+									title="每个视频内的并发分页数（建议 1–3）"
+									data-glossary-ignore="true"
+								>
+									分页并发
+								</Label>
+								<Input
+									id="concurrent-page"
+									type="number"
+									class="h-9 tabular-nums"
+									bind:value={store.concurrentPage}
+									min="1"
+									max="10"
+									placeholder="1"
+								/>
+							</div>
+						</div>
+					</div>
+
+					<div
+						class="text-muted-foreground flex items-center justify-between gap-2 border-t pt-2.5 text-xs"
+						title="理论峰值 = 单文件线程 × 视频并发 × 分页并发，实际受带宽与源站限制"
+						data-glossary-ignore="true"
+					>
+						<span>预估峰值连接</span>
+						<span class="tabular-nums">
+							<strong class="text-foreground font-semibold">{store.estimatedMaxConnections}</strong>
+							<span class="ml-1 opacity-75">
+								({store.effectiveMaxFileConnections} × {store.effectiveConcurrentVideo} × {store.effectiveConcurrentPage})
+							</span>
+						</span>
+					</div>
 				</div>
 
-				<p class="text-muted-foreground text-xs">
-					当前使用 Go 原生下载器。关闭多线程后，单文件按顺序下载，仍支持断点续传。
-				</p>
-			</div>
+				<!-- 右卡：API 速率限制 -->
+				<div class="bg-muted/20 flex flex-col justify-between gap-3.5 rounded-xl border p-4">
+					<div class="space-y-3.5">
+						<div class="flex items-center gap-1.5 text-sm font-medium" data-glossary-ignore="true">
+							<GaugeIcon class="text-muted-foreground h-4 w-4" />
+							<span>API 速率限制</span>
+						</div>
 
-			<div class="mt-2 space-y-4">
-				<h3 class="text-base font-semibold">并发控制</h3>
+						<div class="grid grid-cols-2 gap-2.5">
+							<div class="space-y-1.5">
+								<Label
+									for="rate-limit"
+									class="text-muted-foreground text-xs"
+									title="每个时间窗口内最多发起的 B 站 API 请求数，0 表示关闭限制"
+									data-glossary-ignore="true"
+								>
+									请求数上限
+								</Label>
+								<Input
+									id="rate-limit"
+									type="number"
+									class="h-9 tabular-nums"
+									bind:value={store.rateLimit}
+									min="0"
+									max="100"
+									placeholder="4"
+								/>
+							</div>
 
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
-					<div class="space-y-2">
-						<Label for="concurrent-video">同时处理视频数</Label>
-						<Input
-							id="concurrent-video"
-							type="number"
-							bind:value={store.concurrentVideo}
-							min="1"
-							max="10"
-							placeholder="3"
-						/>
+							<div class="space-y-1.5">
+								<Label
+									for="rate-duration"
+									class="text-muted-foreground text-xs"
+									title="速率限制统计窗口（毫秒），设置页与后台任务共享此限制"
+									data-glossary-ignore="true"
+								>
+									时间窗口 (ms)
+								</Label>
+								<Input
+									id="rate-duration"
+									type="number"
+									class="h-9 tabular-nums"
+									bind:value={store.rateDuration}
+									min="100"
+									max="5000"
+									placeholder="250"
+								/>
+							</div>
+						</div>
 					</div>
 
-					<div class="space-y-2">
-						<Label for="concurrent-page">每个视频并发分页数</Label>
-						<Input
-							id="concurrent-page"
-							type="number"
-							bind:value={store.concurrentPage}
-							min="1"
-							max="10"
-							placeholder="2"
-						/>
+					<div
+						class="text-muted-foreground flex items-center justify-between gap-2 border-t pt-2.5 text-xs"
+						data-glossary-ignore="true"
+					>
+						<span>当前策略</span>
+						<span class="text-foreground font-medium tabular-nums">
+							{#if Number(store.rateLimit) === 0}
+								不限速
+							{:else}
+								{store.rateLimit} 次 / {store.rateDuration} ms
+							{/if}
+						</span>
 					</div>
-
-					<div class="space-y-2">
-						<Label for="rate-limit">请求频率限制</Label>
-						<Input
-							id="rate-limit"
-							type="number"
-							bind:value={store.rateLimit}
-							min="0"
-							max="100"
-							placeholder="4"
-						/>
-						<p class="text-muted-foreground text-sm">
-							每个窗口最多发起的 B 站 API 请求数，0 表示关闭限制。
-						</p>
-					</div>
-
-					<div class="space-y-2">
-						<Label for="rate-duration">时间窗口（毫秒）</Label>
-						<Input
-							id="rate-duration"
-							type="number"
-							bind:value={store.rateDuration}
-							min="100"
-							max="5000"
-							placeholder="250"
-						/>
-						<p class="text-muted-foreground text-sm">设置页与后台任务共享此限制。</p>
-					</div>
-				</div>
-
-				<div
-					class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/20 dark:text-blue-200"
-				>
-					<p class="font-medium">
-						预估最大连接数：{store.estimatedMaxConnections}（单文件最多 {store.effectiveMaxFileConnections}
-						条 × 同时处理视频数 {store.effectiveConcurrentVideo} × 每视频并发分页数 {store.effectiveConcurrentPage}）
-					</p>
-					<p class="mt-1 opacity-80">
-						这是理论峰值，实际连接数受网络带宽和源站限制，通常达不到这个数字。
-					</p>
-				</div>
-			</div>
-
-			<div
-				class="mt-4 rounded-lg border border-purple-200 bg-purple-50 p-3 dark:border-purple-800 dark:bg-purple-950/20"
-			>
-				<h5 class="mb-2 font-medium text-purple-800 dark:text-purple-200">并发控制说明</h5>
-				<div class="space-y-1 text-sm text-purple-700 dark:text-purple-300">
-					<p><strong>视频并发数：</strong>同时处理的视频数量（建议1-5）</p>
-					<p><strong>分页并发数：</strong>每个视频内的并发分页数（建议1-3）</p>
-					<p><strong>总并行度：</strong>约等于 视频并发数 × 分页并发数</p>
 				</div>
 			</div>
 		</div>
+
 		<div
 			class="bg-muted/20 flex items-center justify-end border-t {isMobile
 				? 'px-4 py-3'
-				: 'px-6 py-4'}"
+				: 'px-6 py-3.5'}"
 		>
-			<Button type="submit" disabled={store.saving} class={isMobile ? 'w-full' : 'min-w-[120px]'}>
+			<Button
+				type="submit"
+				disabled={store.saving}
+				class="cursor-pointer {isMobile ? 'w-full' : 'min-w-[120px]'}"
+			>
 				{store.saving ? '保存中...' : '保存设置'}
 			</Button>
 		</div>

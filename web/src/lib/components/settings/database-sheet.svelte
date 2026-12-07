@@ -1,9 +1,15 @@
 <script lang="ts">
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
+	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
 	import Loading from '$lib/components/ui/Loading.svelte';
-
+	import ArchiveIcon from '@lucide/svelte/icons/archive';
+	import DatabaseIcon from '@lucide/svelte/icons/database';
+	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import UploadIcon from '@lucide/svelte/icons/upload';
 	import type { DatabaseSettingsStore } from '$lib/stores/settings/database.svelte';
 	import { formatBytes } from '$lib/stores/settings/database.svelte';
 
@@ -12,7 +18,6 @@
 	export let onOpenChange: (open: boolean) => void = () => {};
 	export let isMobile = false;
 
-	// 文件选择框属于 DOM，由抽屉自己持有；store 只接收选中的 File
 	let importFileInput: HTMLInputElement | undefined = undefined;
 
 	function selectImportFile() {
@@ -28,71 +33,120 @@
 	}
 </script>
 
-<!-- 数据库管理抽屉 -->
+<!-- 数据库管理抽屉 / 内联面板 -->
 <ResponsiveSheet
 	{open}
 	{onOpenChange}
 	title="数据库管理"
-	description="查看数据库状态、清理维护与备份恢复"
+	description="数据库占用统计、清理维护与快照备份恢复"
 	titleTooltip="查看数据库文件信息与各表数据量；可清理缓存、压缩或备份数据库。"
 	{isMobile}
 >
 	<div class="flex flex-col">
-		<div class="space-y-6 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
+		<div class="space-y-4 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
 			{#if store.loading && !store.status}
 				<div class="flex justify-center py-12">
 					<Loading />
 				</div>
 			{:else if store.status}
-				<!-- 数据库信息 -->
-				<div class="space-y-3">
-					<h3 class="text-base font-semibold">数据库信息</h3>
-					<div class="rounded-lg border p-4">
-						<div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-							<div>
-								<span class="text-muted-foreground">主库大小：</span>
-								<span class="font-medium">{formatBytes(store.status.db_size_bytes)}</span>
+				<!-- 1. 数据库概览与数据量 -->
+				<section class="bg-muted/20 space-y-3 rounded-xl border p-4">
+					<div class="flex items-center justify-between gap-2">
+						<div class="flex items-center gap-1.5 text-sm font-medium" data-glossary-ignore="true">
+							<DatabaseIcon class="text-muted-foreground h-4 w-4" />
+							<span>数据库状态</span>
+						</div>
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							class="h-7 cursor-pointer px-2 text-xs"
+							onclick={() => store.loadStatus()}
+							disabled={store.loading}
+						>
+							<RefreshCwIcon class="mr-1.5 h-3.5 w-3.5 {store.loading ? 'animate-spin' : ''}" />
+							{store.loading ? '刷新中...' : '刷新'}
+						</Button>
+					</div>
+
+					<div class="grid grid-cols-3 gap-2.5">
+						<div class="bg-card rounded-lg border px-3 py-2">
+							<div class="text-muted-foreground text-[11px]" data-glossary-ignore="true">
+								主库大小
 							</div>
-							<div>
-								<span class="text-muted-foreground">WAL：</span>
-								<span class="font-medium">{formatBytes(store.status.wal_size_bytes)}</span>
-							</div>
-							<div>
-								<span class="text-muted-foreground">可回收空间：</span>
-								<span class="font-medium">{formatBytes(store.status.reclaimable_bytes)}</span>
+							<div class="mt-0.5 text-sm font-semibold tabular-nums">
+								{formatBytes(store.status.db_size_bytes)}
 							</div>
 						</div>
-						<p class="text-muted-foreground mt-2 text-xs break-all">{store.status.path}</p>
-						{#if store.status.reclaimable_bytes > 1024 * 1024}
-							<div
-								class="mt-2 rounded-md bg-amber-100 px-3 py-2 text-xs text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
-							>
-								可回收空间较大，建议执行「压缩数据库」释放磁盘空间。
+						<div class="bg-card rounded-lg border px-3 py-2">
+							<div class="text-muted-foreground text-[11px]" data-glossary-ignore="true">
+								WAL 日志
 							</div>
-						{/if}
+							<div class="mt-0.5 text-sm font-semibold tabular-nums">
+								{formatBytes(store.status.wal_size_bytes)}
+							</div>
+						</div>
+						<div class="bg-card rounded-lg border px-3 py-2">
+							<div class="text-muted-foreground text-[11px]" data-glossary-ignore="true">
+								可回收空间
+							</div>
+							<div
+								class="mt-0.5 text-sm font-semibold tabular-nums {store.status.reclaimable_bytes >
+								1024 * 1024
+									? 'text-amber-500'
+									: ''}"
+							>
+								{formatBytes(store.status.reclaimable_bytes)}
+							</div>
+						</div>
 					</div>
-				</div>
 
-				<!-- 数据量统计 -->
-				<div class="space-y-3">
-					<h3 class="text-base font-semibold">数据量统计</h3>
-					<div class="grid grid-cols-3 gap-1 sm:grid-cols-4 lg:grid-cols-6">
+					<code
+						class="bg-background/70 text-muted-foreground block truncate rounded-md border px-2.5 py-1.5 font-mono text-xs"
+						title={store.status.path}
+					>
+						{store.status.path}
+					</code>
+
+					{#if store.status.reclaimable_bytes > 1024 * 1024}
+						<div
+							class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-600 dark:text-amber-300"
+						>
+							可回收空间较大，可执行下方「压缩数据库」释放磁盘空间。
+						</div>
+					{/if}
+
+					<!-- 各表行数紧凑矩阵 -->
+					<div class="grid grid-cols-2 gap-1.5 pt-1 sm:grid-cols-3 lg:grid-cols-4">
 						{#each store.status.tables as stat (stat.table)}
-							<div class="flex items-center justify-between gap-1 rounded border px-2 py-1">
-								<span class="text-muted-foreground truncate text-[11px]">{stat.label}</span>
+							<div
+								class="bg-card flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 {stat.rows ===
+								0
+									? 'opacity-65'
+									: ''}"
+							>
+								<span
+									class="text-muted-foreground truncate text-xs"
+									title={stat.table}
+									data-glossary-ignore="true"
+								>
+									{stat.label}
+								</span>
 								<span class="text-xs font-semibold tabular-nums">{stat.rows}</span>
 							</div>
 						{/each}
 					</div>
-				</div>
+				</section>
 
-				<!-- 维护操作 -->
-				<div class="space-y-3">
-					<h3 class="text-base font-semibold">维护操作</h3>
+				<!-- 2. 维护清理（4 项正好满行） -->
+				<section class="space-y-2">
+					<h3 class="text-sm font-medium" data-glossary-ignore="true">清理与维护</h3>
 					<div class="grid grid-cols-2 gap-2 md:grid-cols-4">
 						<button
 							type="button"
-							class="hover:bg-accent flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors"
+							class="bg-card hover:bg-accent/60 flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors"
+							title="清空 image_proxy_cache 表，图片将按需重新拉取"
+							data-glossary-ignore="true"
 							onclick={() =>
 								store.requestAction(
 									'clear_image_cache',
@@ -100,12 +154,17 @@
 									'清空网页图片代理缓存，图片将按需重新拉取。'
 								)}
 						>
-							<span class="text-sm font-medium">清理图片代理缓存</span>
-							<span class="text-muted-foreground text-xs">清空 image_proxy_cache 表</span>
+							<TrashIcon class="text-muted-foreground h-4 w-4" />
+							<span class="mt-0.5 text-xs font-medium" data-glossary-ignore="true">
+								清理图片缓存
+							</span>
 						</button>
+
 						<button
 							type="button"
-							class="hover:bg-accent flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors"
+							class="bg-card hover:bg-accent/60 flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors"
+							title="删除已完成或失败的历史任务队列记录"
+							data-glossary-ignore="true"
 							onclick={() =>
 								store.requestAction(
 									'clear_queue_history',
@@ -113,21 +172,33 @@
 									'删除已经完成或失败的任务队列记录（删除来源/添加来源等历史任务）。'
 								)}
 						>
-							<span class="text-sm font-medium">清理任务队列历史</span>
-							<span class="text-muted-foreground text-xs">删除已完成/失败的任务队列记录</span>
+							<TrashIcon class="text-muted-foreground h-4 w-4" />
+							<span class="mt-0.5 text-xs font-medium" data-glossary-ignore="true">
+								清理队列历史
+							</span>
 						</button>
+
 						<button
 							type="button"
-							class="hover:bg-accent flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors"
+							class="bg-card hover:bg-accent/60 flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors"
+							title="删除无主分 P 等孤立数据库记录"
+							data-glossary-ignore="true"
 							onclick={() =>
 								store.requestAction('clean_orphans', '清理孤立记录', '删除无主分P记录。', true)}
 						>
-							<span class="text-sm font-medium">清理孤立记录</span>
-							<span class="text-muted-foreground text-xs">无主分P</span>
+							<TrashIcon class="text-muted-foreground h-4 w-4" />
+							<span class="mt-0.5 text-xs font-medium" data-glossary-ignore="true">
+								清理孤立记录
+							</span>
 						</button>
+
 						<button
 							type="button"
-							class="hover:bg-accent flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors"
+							class="bg-card hover:bg-accent/60 flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors"
+							title="执行 VACUUM 回收磁盘空间（当前约 {formatBytes(
+								store.status.reclaimable_bytes
+							)}）"
+							data-glossary-ignore="true"
 							onclick={() =>
 								store.requestAction(
 									'vacuum',
@@ -135,38 +206,20 @@
 									'执行 VACUUM 回收删除数据后留下的磁盘空间，可能需要几秒到几十秒。'
 								)}
 						>
-							<span class="text-sm font-medium">压缩数据库</span>
-							<span class="text-muted-foreground text-xs">
-								回收可释放空间（当前约 {formatBytes(store.status.reclaimable_bytes)}）
-							</span>
-						</button>
-						<button
-							type="button"
-							class="hover:bg-accent flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors"
-							onclick={() =>
-								store.requestAction(
-									'backup',
-									'备份数据库',
-									'生成一份完整数据库快照到配置目录（data-backup-时间戳.sqlite），不影响当前运行。'
-								)}
-						>
-							<span class="text-sm font-medium">备份数据库</span>
-							<span class="text-muted-foreground text-xs">VACUUM INTO 快照，不锁库</span>
+							<HardDriveIcon class="text-muted-foreground h-4 w-4" />
+							<span class="mt-0.5 text-xs font-medium" data-glossary-ignore="true">压缩数据库</span>
 						</button>
 					</div>
-				</div>
+				</section>
 
-				<!-- 数据库备份与恢复 -->
-				<div class="space-y-3">
-					<div class="rounded-lg border p-3">
-						<div class="flex items-center justify-between gap-3">
-							<div class="min-w-0">
-								<p class="text-sm font-medium">导入备份包</p>
-								<p class="text-muted-foreground text-xs">
-									选择其他电脑导出的 .sqlite
-									备份文件，导入后即可恢复；外部备份也会保留在本机备份列表中。
-								</p>
-							</div>
+				<!-- 3. 备份与恢复（备份 / 导入 / 列表一体化） -->
+				<section class="bg-muted/20 space-y-3 rounded-xl border p-4">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<div class="flex items-center gap-1.5 text-sm font-medium" data-glossary-ignore="true">
+							<ArchiveIcon class="text-muted-foreground h-4 w-4" />
+							<span>备份与恢复</span>
+						</div>
+						<div class="flex flex-wrap items-center gap-1.5">
 							<input
 								bind:this={importFileInput}
 								type="file"
@@ -174,83 +227,88 @@
 								class="hidden"
 								onchange={handleImportPicked}
 							/>
-							<button
+							<Button
 								type="button"
-								class="hover:bg-accent flex-shrink-0 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
+								size="sm"
+								variant="default"
+								class="h-7 cursor-pointer px-2.5 text-xs"
+								title="使用 VACUUM INTO 生成完整快照，不锁库"
+								onclick={() =>
+									store.requestAction(
+										'backup',
+										'备份数据库',
+										'生成一份完整数据库快照到配置目录（data-backup-时间戳.sqlite），不影响当前运行。'
+									)}
+							>
+								<ArchiveIcon class="mr-1.5 h-3.5 w-3.5" />
+								立即备份
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								class="h-7 cursor-pointer px-2.5 text-xs"
+								title="导入其他设备导出的 .sqlite / .db 备份文件并恢复"
 								onclick={selectImportFile}
 							>
-								选择文件
-							</button>
+								<UploadIcon class="mr-1.5 h-3.5 w-3.5" />
+								导入备份
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								variant="ghost"
+								class="h-7 w-7 cursor-pointer p-0"
+								title="刷新备份列表"
+								onclick={() => store.loadBackups()}
+								disabled={store.backupsLoading}
+							>
+								<RefreshCwIcon class="h-3.5 w-3.5 {store.backupsLoading ? 'animate-spin' : ''}" />
+							</Button>
 						</div>
 					</div>
-					<div class="flex items-center justify-between">
-						<h3 class="text-base font-semibold">数据库备份</h3>
-						<button
-							type="button"
-							class="text-muted-foreground hover:text-foreground text-xs transition-colors"
-							onclick={() => store.loadBackups()}
-							disabled={store.backupsLoading}
-						>
-							{store.backupsLoading ? '刷新中...' : '刷新列表'}
-						</button>
-					</div>
+
 					{#if store.backups.length === 0}
 						<div
-							class="text-muted-foreground rounded-lg border border-dashed p-4 text-center text-sm"
+							class="text-muted-foreground rounded-lg border border-dashed py-5 text-center text-xs"
 						>
-							暂无备份。点击上方「备份数据库」生成一份快照。
+							暂无备份，点击「立即备份」生成快照或「导入备份」上传 .sqlite 文件。
 						</div>
 					{:else}
-						<div class="space-y-2">
+						<div class="bg-card divide-y overflow-hidden rounded-lg border">
 							{#each store.backups as backup (backup.name)}
 								<div
-									class="hover:bg-accent flex items-center justify-between rounded-lg border p-3 transition-colors"
+									class="hover:bg-muted/30 flex items-center justify-between gap-3 px-3 py-2 transition-colors"
 								>
 									<div class="min-w-0">
-										<p class="truncate font-mono text-sm">
-											{backup.name}
+										<div class="flex items-center gap-1.5">
+											<span class="truncate font-mono text-xs font-medium">{backup.name}</span>
 											{#if backup.is_import}
-												<span
-													class="ml-2 rounded bg-blue-500/15 px-1.5 py-0.5 text-xs font-normal text-blue-600 dark:text-blue-400"
-													>外部导入</span
-												>
+												<Badge variant="secondary" class="h-4 px-1.5 text-[10px]">外部导入</Badge>
 											{/if}
-										</p>
-										<p class="text-muted-foreground text-xs">
+										</div>
+										<div class="text-muted-foreground mt-0.5 text-[11px] tabular-nums">
 											{formatBytes(backup.size_bytes)} · {backup.created_at}
-										</p>
+										</div>
 									</div>
-									<button
+									<Button
 										type="button"
-										class="text-destructive hover:text-destructive/80 border-destructive/40 flex-shrink-0 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+										size="sm"
+										variant="outline"
+										class="text-destructive border-destructive/40 hover:bg-destructive/10 h-7 shrink-0 cursor-pointer px-2.5 text-xs"
 										onclick={() => store.confirmRestore(backup)}
 									>
 										恢复
-									</button>
+									</Button>
 								</div>
 							{/each}
 						</div>
-						<p class="text-muted-foreground text-xs">
-							恢复会替换当前数据库，重启后生效；恢复前会自动保留一份当前库的快照（data.sqlite.pre-restore-*）。
+						<p class="text-muted-foreground text-[11px]" data-glossary-ignore="true">
+							恢复前会自动备份当前库（data.sqlite.pre-restore-*），重启服务后生效。
 						</p>
 					{/if}
-				</div>
+				</section>
 			{/if}
-		</div>
-		<div
-			class="bg-muted/20 flex items-center justify-end border-t {isMobile
-				? 'px-4 py-3'
-				: 'px-6 py-4'}"
-		>
-			<Button
-				type="button"
-				variant="outline"
-				onclick={() => store.loadStatus()}
-				disabled={store.loading}
-				class={isMobile ? 'w-full' : 'min-w-[120px]'}
-			>
-				{store.loading ? '刷新中...' : '刷新统计'}
-			</Button>
 		</div>
 	</div>
 </ResponsiveSheet>
@@ -264,28 +322,28 @@
 >
 	<AlertDialog.Content class="max-w-md">
 		<AlertDialog.Header>
-			<AlertDialog.Title class={store.action?.danger ? 'text-destructive dark:text-red-400' : ''}>
+			<AlertDialog.Title class={store.action?.danger ? 'text-destructive' : ''}>
 				{store.action?.label}
 			</AlertDialog.Title>
 			<AlertDialog.Description>{store.action?.description}</AlertDialog.Description>
 		</AlertDialog.Header>
-		<AlertDialog.Footer class="flex justify-end gap-3 pt-4">
-			<button
+		<AlertDialog.Footer class="flex justify-end gap-2 pt-4">
+			<Button
 				type="button"
-				class="hover:bg-accent rounded-md border px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+				variant="outline"
 				disabled={store.actionRunning}
 				onclick={() => (store.action = null)}
 			>
 				取消
-			</button>
-			<button
+			</Button>
+			<Button
 				type="button"
-				class="rounded-md border border-transparent bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+				variant={store.action?.danger ? 'destructive' : 'default'}
 				disabled={store.actionRunning}
 				onclick={() => store.runAction()}
 			>
 				{store.actionRunning ? '执行中...' : '确认执行'}
-			</button>
+			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
@@ -299,7 +357,7 @@
 >
 	<AlertDialog.Content class="max-w-md">
 		<AlertDialog.Header>
-			<AlertDialog.Title class="text-destructive dark:text-red-400">恢复数据库</AlertDialog.Title>
+			<AlertDialog.Title class="text-destructive">恢复数据库</AlertDialog.Title>
 			<AlertDialog.Description>
 				<p class="mb-2">确定要用以下备份替换当前数据库吗？</p>
 				<div class="bg-muted/50 rounded-md border p-3 font-mono text-xs">
@@ -309,30 +367,29 @@
 					</p>
 				</div>
 				<div
-					class="mt-3 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
+					class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
 				>
-					<strong>注意：</strong
-					>恢复将在重启后生效。当前数据库会先自动保留一份快照，但请确认无需保留其它数据。
+					恢复将在重启后生效，当前数据库会先自动保留一份快照。
 				</div>
 			</AlertDialog.Description>
 		</AlertDialog.Header>
-		<AlertDialog.Footer class="flex justify-end gap-3 pt-4">
-			<button
+		<AlertDialog.Footer class="flex justify-end gap-2 pt-4">
+			<Button
 				type="button"
-				class="hover:bg-accent rounded-md border px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+				variant="outline"
 				disabled={store.restoreRunning}
 				onclick={() => (store.restoreTarget = null)}
 			>
 				取消
-			</button>
-			<button
+			</Button>
+			<Button
 				type="button"
-				class="rounded-md border border-transparent bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+				variant="destructive"
 				disabled={store.restoreRunning}
 				onclick={() => store.runRestore()}
 			>
 				{store.restoreRunning ? '安排中...' : '确认恢复'}
-			</button>
+			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
@@ -346,9 +403,7 @@
 >
 	<AlertDialog.Content class="max-w-md">
 		<AlertDialog.Header>
-			<AlertDialog.Title class="text-destructive dark:text-red-400"
-				>导入备份包并恢复</AlertDialog.Title
-			>
+			<AlertDialog.Title class="text-destructive">导入备份包并恢复</AlertDialog.Title>
 			<AlertDialog.Description>
 				<p class="mb-2">确定要导入以下备份包并替换当前数据库吗？</p>
 				<div class="bg-muted/50 rounded-md border p-3 font-mono text-xs">
@@ -358,30 +413,29 @@
 					</p>
 				</div>
 				<div
-					class="mt-3 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
+					class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
 				>
-					<strong>注意：</strong
-					>导入后会校验备份包有效性，恢复将在重启后生效。当前数据库会先自动保留一份快照，但请确认无需保留其它数据。
+					导入后会校验备份包有效性，恢复将在重启后生效，当前库会自动保留一份快照。
 				</div>
 			</AlertDialog.Description>
 		</AlertDialog.Header>
-		<AlertDialog.Footer class="flex justify-end gap-3 pt-4">
-			<button
+		<AlertDialog.Footer class="flex justify-end gap-2 pt-4">
+			<Button
 				type="button"
-				class="hover:bg-accent rounded-md border px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+				variant="outline"
 				disabled={store.importRestoreRunning}
 				onclick={() => (store.importRestoreTarget = null)}
 			>
 				取消
-			</button>
-			<button
+			</Button>
+			<Button
 				type="button"
-				class="rounded-md border border-transparent bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+				variant="destructive"
 				disabled={store.importRestoreRunning}
 				onclick={() => store.runImportRestore()}
 			>
 				{store.importRestoreRunning ? '导入中...' : '确认导入并恢复'}
-			</button>
+			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
