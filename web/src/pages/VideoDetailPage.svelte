@@ -3,9 +3,11 @@
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import api from '$lib/api';
 	import StatusEditor from '$lib/components/status-editor.svelte';
+	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
+	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
+	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
 	import { DANMAKU_SYNC_STAGE_LABELS } from '$lib/consts';
-	import VideoCard from '$lib/components/video-card.svelte';
 	import { setBreadcrumb } from '$lib/stores/breadcrumb';
 	import {
 		appStateStore,
@@ -22,12 +24,18 @@
 		VideoSourceTag
 	} from '$lib/types';
 	import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import CopyIcon from '@lucide/svelte/icons/copy';
 	import EditIcon from '@lucide/svelte/icons/edit';
+	import FileVideoCameraIcon from '@lucide/svelte/icons/file-video-camera';
+	import FolderIcon from '@lucide/svelte/icons/folder';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { onDestroy, onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -37,8 +45,12 @@
 	let videoData: VideoResponse | null = null;
 	let loading = false;
 	let error: string | null = null;
-	// let _resetDialogOpen = false; // 未使用，已注释
-	// let _resetting = false; // 未使用，已注释
+	let resetDialogOpen = false;
+	let resetting = false;
+	let coverFailed = false;
+	let lastCoverVideoId: number | null = null;
+	let copiedPathKey: string | null = null;
+	let copiedPathTimer: ReturnType<typeof setTimeout> | undefined;
 	let statusEditorOpen = false;
 	let statusEditorLoading = false;
 	let showVideoPlayer = false;
@@ -279,6 +291,7 @@
 
 	onDestroy(() => {
 		clearPageSubtitles();
+		if (copiedPathTimer) clearTimeout(copiedPathTimer);
 		for (const timer of downloadTimers.values()) clearTimeout(timer);
 		downloadTimers.clear();
 		queuedDownloads.clear();
@@ -493,6 +506,141 @@
 			return ['视频封面', '视频信息', 'UP主头像', 'UP主信息', '分P下载'];
 		}
 	})();
+
+	$: if (videoData?.video.id !== lastCoverVideoId) {
+		lastCoverVideoId = videoData?.video.id ?? null;
+		coverFailed = false;
+	}
+
+	const pageTaskNames = ['视频封面', '视频内容', '视频信息', '视频弹幕', '视频字幕'];
+
+	function getPageOverallStatus(downloadStatus: number[]) {
+		const done = downloadStatus.filter((s) => s === 7).length;
+		const failed = downloadStatus.filter((s) => s !== 7 && s !== 0).length;
+		if (downloadStatus.length > 0 && done === downloadStatus.length) {
+			return {
+				text: '全部完成',
+				color: 'default' as const,
+				description: '该分页所有下载任务已完成。'
+			};
+		}
+		if (failed > 0) {
+			return {
+				text: '部分失败',
+				color: 'destructive' as const,
+				description: '该分页存在失败任务，可点击下方按钮重试或在顶部重置。'
+			};
+		}
+		return { text: '进行中', color: 'secondary' as const, description: '该分页仍有任务未完成。' };
+	}
+
+	function getTaskStatusText(status: number): string {
+		if (status === 7) return '已完成';
+		if (status === 0) return '未开始';
+		return `失败${status}次`;
+	}
+
+	function getTaskSegmentColor(status: number): string {
+		if (status === 7) return 'bg-green-500';
+		if (status === 0) return 'bg-yellow-500';
+		return 'bg-red-500';
+	}
+
+	$: videoOverallStatus = (() => {
+		const v = videoData?.video;
+		if (!v) {
+			return { text: '', color: 'secondary' as const, description: '' };
+		}
+		if (v.valid === false) {
+			return {
+				text: '无效',
+				color: 'outline' as const,
+				description: 'B站已返回视频失效状态，已下载的本地文件和封面会继续保留显示。'
+			};
+		}
+		const statuses = v.download_status ?? [];
+		const done = statuses.filter((s) => s === 7).length;
+		const failed = statuses.filter((s) => s !== 7 && s !== 0).length;
+		if (statuses.length > 0 && done === statuses.length) {
+			return { text: '全部完成', color: 'default' as const, description: '所有下载任务已完成。' };
+		}
+		if (failed > 0) {
+			return {
+				text: '部分失败',
+				color: 'destructive' as const,
+				description: '有下载任务失败，可点击「重置」重试。'
+			};
+		}
+		return { text: '进行中', color: 'secondary' as const, description: '仍有下载任务未完成。' };
+	})();
+
+	$: videoCompletedCount = (videoData?.video.download_status ?? []).filter((s) => s === 7).length;
+	$: videoTotalCount = (videoData?.video.download_status ?? []).length;
+	$: videoMetaBadges = getVideoMetaBadges(videoData?.video.upper_name, videoData?.source);
+	$: displayVideoDirPath = normalizeDisplayPath(videoData?.video.path);
+	$: displayFirstPagePath = normalizeDisplayPath(videoData?.pages?.[0]?.path);
+
+	function getDetailCoverUrl(): string {
+		const v = videoData?.video;
+		if (!v) return '';
+		const localUrl = `/api/videos/${routeResourceId || v.id}/cover`;
+		if (v.valid === false || !v.cover) return localUrl;
+		return `/api/proxy/image?url=${encodeURIComponent(v.cover)}`;
+	}
+
+	function handleDetailCoverError(event: Event) {
+		const target = event.currentTarget as HTMLImageElement;
+		const v = videoData?.video;
+		if (v && v.valid !== false && v.cover && target.dataset.coverFallback !== 'local') {
+			target.dataset.coverFallback = 'local';
+			target.src = `/api/videos/${routeResourceId || v.id}/cover`;
+			return;
+		}
+		coverFailed = true;
+	}
+
+	async function handleResetVideo(force: boolean) {
+		if (!videoData || resetting) return;
+		resetting = true;
+		try {
+			const response = await api.resetVideo(routeResourceId, force);
+			if (response.data.resetted) {
+				toast.success('重置成功', {
+					description: `已重置 ${response.data.pages.length} 个分P${force ? '（强制重置）' : ''}`
+				});
+			} else if (force) {
+				toast.info('无任务可重置', { description: '该视频暂无任何任务' });
+			} else {
+				toast.info('重置无效', {
+					description: '所有任务均成功，无需重置。如需重新下载，请使用强制重置。'
+				});
+			}
+			resetDialogOpen = false;
+			await loadVideoDetail();
+		} catch (err) {
+			console.error('重置失败:', err);
+			toast.error('重置失败', {
+				description: (err as ApiError).message
+			});
+		} finally {
+			resetting = false;
+		}
+	}
+
+	async function copyDisplayPath(key: string, value: string) {
+		if (!value) return;
+		try {
+			await navigator.clipboard.writeText(value);
+			copiedPathKey = key;
+			if (copiedPathTimer) clearTimeout(copiedPathTimer);
+			copiedPathTimer = setTimeout(() => {
+				if (copiedPathKey === key) copiedPathKey = null;
+			}, 1500);
+			toast.success('已复制路径');
+		} catch {
+			toast.error('复制失败', { description: '当前浏览器环境不支持剪贴板写入' });
+		}
+	}
 
 	// 检查视频是否可播放（分P下载任务已完成）
 	// eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any
@@ -820,14 +968,14 @@
 	</div>
 {:else if videoData}
 	<!-- 视频信息区域 -->
-	<section>
-		<div class="mb-4 flex {isMobile ? 'flex-col gap-3' : 'items-center justify-between'}">
+	<section class="mb-5">
+		<div class="mb-3 flex {isMobile ? 'flex-col gap-2.5' : 'items-center justify-between gap-3'}">
 			<div class="flex flex-wrap items-center gap-2">
 				{#if totalCount > 1}
 					<Button
 						size="sm"
 						variant="outline"
-						class="cursor-pointer"
+						class="h-8 w-8 cursor-pointer p-0"
 						onclick={goToPrevVideo}
 						disabled={!hasPrevVideo || navigating}
 						title="上一个视频"
@@ -835,32 +983,32 @@
 						<ChevronLeftIcon class="h-4 w-4" />
 					</Button>
 				{/if}
-				<h2 class="{isMobile ? 'text-lg' : 'text-xl'} font-semibold">视频信息</h2>
+				<h2 class="{isMobile ? 'text-base' : 'text-lg'} font-semibold">视频信息</h2>
 				{#if totalCount > 1}
 					<Button
 						size="sm"
 						variant="outline"
-						class="cursor-pointer"
+						class="h-8 w-8 cursor-pointer p-0"
 						onclick={goToNextVideo}
 						disabled={!hasNextVideo || navigating}
 						title="下一个视频"
 					>
 						<ChevronRightIcon class="h-4 w-4" />
 					</Button>
-					<span class="text-muted-foreground text-sm">
+					<span class="text-muted-foreground text-xs tabular-nums">
 						{globalIndex + 1} / {totalCount}
 					</span>
 				{/if}
 			</div>
-			<div class="flex {isMobile ? 'flex-col gap-2' : 'gap-2'}">
+			<div class="flex flex-wrap items-center gap-2">
 				<Button
 					size="sm"
 					variant="outline"
-					class="{isMobile ? 'w-full' : 'shrink-0'} cursor-pointer"
+					class="h-8 cursor-pointer"
 					onclick={openExternalPage}
 					title="在 B 站打开此视频"
 				>
-					<svg class="mr-2 h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+					<svg class="mr-1.5 h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
 						<path
 							d="M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36c-.5-.23-1.05-.36-1.64-.36-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l2.36 2.36c-.23.5-.36 1.05-.36 1.64 0 2.21 1.79 4 4 4s4-1.79 4-4-1.79-4-4-4c-.59 0-1.14.13-1.64.36L14 12l2.36-2.36c.5.23 1.05.36 1.64.36 2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4c0 .59.13 1.14.36 1.64L12 10 9.64 7.64z"
 						/>
@@ -870,196 +1018,363 @@
 				<Button
 					size="sm"
 					variant="outline"
-					class="{isMobile ? 'w-full' : 'shrink-0'} cursor-pointer"
+					class="h-8 cursor-pointer"
+					onclick={() => (resetDialogOpen = true)}
+					disabled={resetting}
+					title="打开重置对话框，可选择只重置失败任务或强制重置全部任务"
+				>
+					<RotateCcwIcon class="mr-1.5 h-3.5 w-3.5" />
+					重置
+				</Button>
+				<Button
+					size="sm"
+					variant="outline"
+					class="h-8 cursor-pointer"
 					onclick={() => (statusEditorOpen = true)}
 					disabled={statusEditorLoading}
 					title="编辑视频和分页的下载状态"
 				>
-					<EditIcon class="mr-2 h-4 w-4" />
+					<EditIcon class="mr-1.5 h-3.5 w-3.5" />
 					编辑状态
 				</Button>
 				<Button
 					size="sm"
 					variant="destructive"
-					class="{isMobile ? 'w-full' : 'shrink-0'} cursor-pointer"
+					class="h-8 cursor-pointer"
 					onclick={() => (deleteDialogOpen = true)}
 					disabled={deleting}
 					title="删除当前视频记录和关联状态"
 				>
-					<TrashIcon class="mr-2 h-4 w-4" />
+					<TrashIcon class="mr-1.5 h-3.5 w-3.5" />
 					删除视频
 				</Button>
 			</div>
 		</div>
 
-		<div style="margin-bottom: 1rem;">
-			<VideoCard
-				video={{
-					id: videoData.video.id,
-					bvid: videoData.video.bvid,
-					name: videoData.video.name,
-					upper_name: videoData.video.upper_name,
-					path: videoData.video.path,
-					category: videoData.video.category,
-					cover: videoData.video.cover || '',
-					download_status: videoData.video.download_status,
-					valid: videoData.video.valid,
-					is_charge_video: videoData.video.is_charge_video,
-					bangumi_title: videoData.video.bangumi_title,
-					skip_reason: videoData.video.skip_reason
-				}}
-				mode="detail"
-				resourceId={routeResourceId}
-				showActions={true}
-				customSubtitle=""
-				customMetaBadges={getVideoMetaBadges(videoData.video.upper_name, videoData.source)}
-				progressHeight="h-3"
-				gap="gap-2"
-				taskNames={videoTaskNames}
-				onReset={async (force) => {
-					await api.resetVideo(routeResourceId, force);
-					await loadVideoDetail();
-				}}
-			/>
+		<!-- 紧凑视频概览卡片（封面 + 信息 + 进度 + 保存路径一体化） -->
+		<div class="bg-card overflow-hidden rounded-xl border">
+			<div
+				class="flex flex-col gap-3.5 p-3.5 md:flex-row md:items-center md:justify-between md:gap-5 md:p-4"
+			>
+				<div class="flex min-w-0 flex-1 items-start gap-3.5">
+					{#if !coverFailed && getDetailCoverUrl()}
+						<div
+							class="bg-muted/40 hidden aspect-video w-32 shrink-0 overflow-hidden rounded-lg border sm:block"
+						>
+							<img
+								src={getDetailCoverUrl()}
+								alt={videoData.video.name}
+								class="h-full w-full object-cover"
+								loading="lazy"
+								onerror={handleDetailCoverError}
+							/>
+						</div>
+					{/if}
+					<div class="min-w-0 flex-1 space-y-2">
+						<div class="flex flex-wrap items-center gap-2">
+							<h3
+								class="text-foreground min-w-0 text-base leading-snug font-semibold break-words"
+								title={videoData.video.name}
+							>
+								{#if videoData.video.category === 1 && videoData.video.bangumi_title}
+									{videoData.video.bangumi_title}
+									<span class="text-muted-foreground ml-1.5 text-sm font-normal">
+										{videoData.video.name}
+									</span>
+								{:else}
+									{videoData.video.name}
+								{/if}
+							</h3>
+							<Tooltip.Root>
+								<Tooltip.Trigger>
+									<Badge
+										variant={videoOverallStatus.color}
+										class="h-5 cursor-help px-2 text-[11px]"
+										title={videoOverallStatus.description}
+									>
+										{videoOverallStatus.text}
+									</Badge>
+								</Tooltip.Trigger>
+								<Tooltip.Content>
+									<p>{videoOverallStatus.description}</p>
+								</Tooltip.Content>
+							</Tooltip.Root>
+							{#if videoData.video.is_charge_video}
+								<Badge
+									class="h-5 bg-amber-500 px-2 text-[11px] text-white hover:bg-amber-500"
+									title="充电专属视频，播放前需先为 UP 主充电"
+								>
+									充电视频
+								</Badge>
+							{/if}
+							{#if videoData.video.skip_reason}
+								<Badge
+									class="h-5 border border-yellow-500/60 bg-yellow-200 px-2 text-[11px] text-yellow-950 hover:bg-yellow-200"
+									title={videoData.video.skip_reason}
+								>
+									未达下载标准
+								</Badge>
+							{/if}
+						</div>
+
+						{#if videoMetaBadges.length > 0}
+							<div class="flex flex-wrap items-center gap-1.5">
+								{#each videoMetaBadges as badge (`${badge.label}-${badge.value}`)}
+									<div
+										class="bg-muted/60 inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs"
+										title={badge.title ?? `${badge.label}：${badge.value}`}
+									>
+										<span class="text-muted-foreground shrink-0">{badge.label}</span>
+										<span class="text-foreground min-w-0 truncate font-medium">{badge.value}</span>
+									</div>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				</div>
+
+				<!-- 右侧固定宽度紧凑进度条 -->
+				{#if videoTotalCount > 0}
+					<div class="w-full shrink-0 space-y-1.5 md:w-56 lg:w-64">
+						<div class="text-muted-foreground flex items-center justify-between text-xs">
+							<span>下载进度</span>
+							<span class="font-medium tabular-nums">{videoCompletedCount}/{videoTotalCount}</span>
+						</div>
+						<div class="flex w-full gap-1.5">
+							{#each videoData.video.download_status as status, index (index)}
+								<Tooltip.Root>
+									<Tooltip.Trigger class="flex-1">
+										<div
+											class="h-2 w-full cursor-help rounded-full transition-colors {getTaskSegmentColor(
+												status
+											)}"
+										></div>
+									</Tooltip.Trigger>
+									<Tooltip.Content>
+										<p>
+											{videoTaskNames[index] || `任务${index + 1}`}: {getTaskStatusText(status)}
+										</p>
+									</Tooltip.Content>
+								</Tooltip.Root>
+							{/each}
+						</div>
+					</div>
+				{/if}
+			</div>
+
+			{#if displayVideoDirPath || displayFirstPagePath}
+				<div
+					class="bg-muted/25 grid grid-cols-1 gap-2 border-t px-3.5 py-2.5 md:px-4 {displayVideoDirPath &&
+					displayFirstPagePath
+						? 'lg:grid-cols-2 lg:gap-4'
+						: ''}"
+				>
+					{#if displayVideoDirPath}
+						<div class="flex min-w-0 items-center gap-2">
+							<FolderIcon class="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+							<span class="text-muted-foreground shrink-0 text-xs">保存目录</span>
+							<code
+								class="bg-background/70 text-foreground min-w-0 flex-1 truncate rounded border px-2 py-1 font-mono text-xs"
+								title={displayVideoDirPath}
+							>
+								{displayVideoDirPath}
+							</code>
+							<Button
+								size="sm"
+								variant="ghost"
+								class="h-7 w-7 shrink-0 cursor-pointer p-0"
+								onclick={() => copyDisplayPath('dir', displayVideoDirPath)}
+								title="复制保存目录"
+							>
+								{#if copiedPathKey === 'dir'}
+									<CheckIcon class="h-3.5 w-3.5 text-green-500" />
+								{:else}
+									<CopyIcon class="text-muted-foreground h-3.5 w-3.5" />
+								{/if}
+							</Button>
+						</div>
+					{/if}
+					{#if displayFirstPagePath}
+						<div class="flex min-w-0 items-center gap-2">
+							<FileVideoCameraIcon class="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+							<span class="text-muted-foreground shrink-0 text-xs">视频文件</span>
+							<code
+								class="bg-background/70 text-foreground min-w-0 flex-1 truncate rounded border px-2 py-1 font-mono text-xs"
+								title={displayFirstPagePath}
+							>
+								{displayFirstPagePath}
+							</code>
+							<Button
+								size="sm"
+								variant="ghost"
+								class="h-7 w-7 shrink-0 cursor-pointer p-0"
+								onclick={() => copyDisplayPath('file', displayFirstPagePath)}
+								title="复制视频文件路径"
+							>
+								{#if copiedPathKey === 'file'}
+									<CheckIcon class="h-3.5 w-3.5 text-green-500" />
+								{:else}
+									<CopyIcon class="text-muted-foreground h-3.5 w-3.5" />
+								{/if}
+							</Button>
+						</div>
+					{/if}
+				</div>
+			{/if}
 		</div>
 
 		{#if videoData.video.skip_reason}
 			<div
-				class="mb-4 rounded-lg border border-yellow-500/60 bg-yellow-50 p-3 text-sm text-yellow-900 dark:bg-yellow-950/30 dark:text-yellow-200"
+				class="mt-3 flex items-start gap-2 rounded-lg border border-yellow-500/60 bg-yellow-50 px-3 py-2.5 text-xs text-yellow-900 dark:bg-yellow-950/30 dark:text-yellow-200"
 			>
-				⚠️ 该视频未达到设定的最低下载标准，已跳过下载，不会生成本地媒体文件。详情：{videoData.video
-					.skip_reason}
-			</div>
-		{/if}
-		<!-- 下载路径信息 -->
-		{#if videoData.video.path || (videoData.pages && videoData.pages.length > 0 && videoData.pages[0].path)}
-			<div class="bg-muted mb-4 rounded-lg border {isMobile ? 'p-3' : 'p-4'}">
-				<h3 class="text-foreground mb-2 text-sm font-medium">📁 下载保存路径</h3>
-				<div class="space-y-3">
-					{#if videoData.video.path}
-						<div class="space-y-1">
-							<div class="text-muted-foreground text-xs">保存路径</div>
-							<div
-								class="bg-card rounded border {isMobile
-									? 'px-2 py-2'
-									: 'px-3 py-2'} font-mono {isMobile ? 'text-xs' : 'text-sm'} break-all"
-							>
-								{normalizeDisplayPath(videoData.video.path)}
-							</div>
-						</div>
-					{/if}
-					{#if videoData.pages && videoData.pages.length > 0 && videoData.pages[0].path}
-						<div class="space-y-1">
-							<div class="text-muted-foreground text-xs">视频文件路径</div>
-							<div
-								class="bg-card rounded border {isMobile
-									? 'px-2 py-2'
-									: 'px-3 py-2'} font-mono {isMobile ? 'text-xs' : 'text-sm'} break-all"
-							>
-								{normalizeDisplayPath(videoData.pages[0].path)}
-							</div>
-						</div>
-					{/if}
-				</div>
+				<TriangleAlertIcon class="mt-0.5 h-4 w-4 shrink-0" />
+				<span>
+					该视频未达到设定的最低下载标准，已跳过下载，不会生成本地媒体文件。详情：{videoData.video
+						.skip_reason}
+				</span>
 			</div>
 		{/if}
 	</section>
 
 	<section>
 		{#if videoData.pages && videoData.pages.length > 0}
-			<div class="mb-4 flex {isMobile ? 'flex-col gap-2' : 'items-center justify-between'}">
-				<h2 class="{isMobile ? 'text-lg' : 'text-xl'} font-semibold">分页列表</h2>
-				<div class="flex {isMobile ? 'flex-col gap-2' : 'items-center gap-2'}">
-					<div class="text-muted-foreground text-sm">
+			<div class="mb-3 flex {isMobile ? 'flex-col gap-2' : 'items-center justify-between'}">
+				<div class="flex items-center gap-2">
+					<h2 class="{isMobile ? 'text-base' : 'text-lg'} font-semibold">分页列表</h2>
+					<span class="text-muted-foreground text-xs tabular-nums">
 						共 {videoData.pages.length} 个分页
-					</div>
-					<Button
-						size="sm"
-						variant="outline"
-						class={isMobile ? 'w-full' : ''}
-						title={getRefreshVideoDanmakuTitle()}
-						onclick={handleRefreshVideoDanmaku}
-						disabled={refreshingVideoDanmaku}
-					>
-						<RefreshCwIcon class="mr-2 h-4 w-4 {refreshingVideoDanmaku ? 'animate-spin' : ''}" />
-						{refreshingVideoDanmaku ? '刷新中...' : '刷新全部弹幕'}
-					</Button>
+					</span>
 				</div>
+				<Button
+					size="sm"
+					variant="outline"
+					class="h-8 cursor-pointer {isMobile ? 'w-full' : ''}"
+					title={getRefreshVideoDanmakuTitle()}
+					onclick={handleRefreshVideoDanmaku}
+					disabled={refreshingVideoDanmaku}
+				>
+					<RefreshCwIcon
+						class="mr-1.5 h-3.5 w-3.5 {refreshingVideoDanmaku ? 'animate-spin' : ''}"
+					/>
+					{refreshingVideoDanmaku ? '刷新中...' : '刷新全部弹幕'}
+				</Button>
 			</div>
 
 			<!-- 响应式布局：大屏幕左右布局，小屏幕上下布局 -->
-			<div class="flex flex-col gap-6 xl:flex-row">
+			<div class="flex flex-col gap-5 xl:flex-row">
 				<!-- 左侧/上方：分页列表 -->
 				<div class="min-w-0 flex-1">
 					<div
-						class="grid gap-4"
+						class="grid gap-3"
 						style="grid-template-columns: repeat(auto-fill, minmax({isMobile
 							? '280px'
-							: '320px'}, 1fr));"
+							: '340px'}, 1fr));"
 					>
 						{#each videoData.pages as pageInfo, index (`${pageInfo.id}-${pageInfo.pid}`)}
-							<div class="space-y-3">
-								<VideoCard
-									video={{
-										id: pageInfo.id,
-										bvid: videoData.video.bvid,
-										name: `P${pageInfo.pid}: ${pageInfo.name}`,
-										upper_name: '',
-										path: '',
-										category: 0,
-										cover: '',
-										download_status: pageInfo.download_status,
-										valid: true,
-										is_charge_video: videoData.video.is_charge_video,
-										skip_reason: videoData.video.skip_reason
-									}}
-									resourceId={routeResourceId}
-									mode="page"
-									showActions={false}
-									customTitle="P{pageInfo.pid}: {pageInfo.name}"
-									customSubtitle=""
-									taskNames={['视频封面', '视频内容', '视频信息', '视频弹幕', '视频字幕']}
-									showProgress={true}
-								/>
-
-								<div
-									class="bg-muted/40 flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
-								>
-									<div class="min-w-0">
-										<div
-											class="text-muted-foreground cursor-help text-xs"
-											title={getDanmakuSyncTitle(
-												pageInfo.danmaku_sync_generation,
-												pageInfo.danmaku_last_synced_at
-											)}
-										>
-											弹幕同步
+							{@const pageStatus = getPageOverallStatus(pageInfo.download_status)}
+							{@const pageCompleted = pageInfo.download_status.filter((s) => s === 7).length}
+							{@const pageTotal = pageInfo.download_status.length}
+							{@const isActivePlaying = showVideoPlayer && safePlayingPageIndex === index}
+							<div
+								class="bg-card flex flex-col overflow-hidden rounded-xl border transition-all hover:shadow-sm {isActivePlaying
+									? 'border-primary ring-primary/40 ring-1'
+									: ''}"
+							>
+								<!-- 头部：分 P 标题 + 状态 + 进度 -->
+								<div class="space-y-2.5 p-3.5">
+									<div class="flex items-start justify-between gap-2">
+										<div class="flex min-w-0 flex-1 items-start gap-2">
+											<span
+												class="bg-muted text-muted-foreground mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-medium"
+											>
+												P{pageInfo.pid}
+											</span>
+											<h3
+												class="text-foreground line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium"
+												title="P{pageInfo.pid}: {pageInfo.name}"
+											>
+												{pageInfo.name}
+											</h3>
 										</div>
+										<Tooltip.Root>
+											<Tooltip.Trigger>
+												<Badge
+													variant={pageStatus.color}
+													class="h-5 shrink-0 cursor-help px-2 text-[11px]"
+													title={pageStatus.description}
+												>
+													{pageStatus.text}
+												</Badge>
+											</Tooltip.Trigger>
+											<Tooltip.Content>
+												<p>{pageStatus.description}</p>
+											</Tooltip.Content>
+										</Tooltip.Root>
+									</div>
+
+									<div class="space-y-1.5">
+										<div class="text-muted-foreground flex items-center justify-between text-xs">
+											<span>下载进度</span>
+											<span class="font-medium tabular-nums">{pageCompleted}/{pageTotal}</span>
+										</div>
+										<div class="flex w-full gap-1">
+											{#each pageInfo.download_status as status, taskIndex (taskIndex)}
+												<Tooltip.Root>
+													<Tooltip.Trigger class="flex-1">
+														<div
+															class="h-1.5 w-full cursor-help rounded-full transition-colors {getTaskSegmentColor(
+																status
+															)}"
+														></div>
+													</Tooltip.Trigger>
+													<Tooltip.Content>
+														<p>
+															{pageTaskNames[taskIndex] || `任务${taskIndex + 1}`}: {getTaskStatusText(
+																status
+															)}
+														</p>
+													</Tooltip.Content>
+												</Tooltip.Root>
+											{/each}
+										</div>
+									</div>
+								</div>
+
+								<!-- 中部：弹幕同步紧凑条 -->
+								<div
+									class="bg-muted/25 flex items-center justify-between gap-2 border-t px-3.5 py-2"
+								>
+									<div class="min-w-0 space-y-0.5">
 										<div
-											class="cursor-help truncate text-sm font-medium"
+											class="cursor-help truncate text-xs font-medium"
 											title={getDanmakuSyncTitle(
 												pageInfo.danmaku_sync_generation,
 												pageInfo.danmaku_last_synced_at
 											)}
 										>
+											<span class="text-muted-foreground font-normal">弹幕 ·</span>
 											{getDanmakuStageLabel(pageInfo.danmaku_sync_generation)}
 											{#if pageInfo.danmaku_last_synced_at}
-												· {getRelativeDanmakuTime(pageInfo.danmaku_last_synced_at)}
+												<span class="text-muted-foreground font-normal">
+													· {getRelativeDanmakuTime(pageInfo.danmaku_last_synced_at)}
+												</span>
 											{/if}
 										</div>
 										{#if pageInfo.danmaku_last_synced_at}
 											<div
-												class="text-muted-foreground cursor-help text-[11px]"
-												title={getDanmakuLastSyncedTitle(pageInfo.danmaku_last_synced_at)}
+												class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-[11px] tabular-nums"
 											>
-												上次刷新：{pageInfo.danmaku_last_synced_at}
-											</div>
-											<div class="text-muted-foreground flex items-center gap-1 text-[11px]">
+												<span
+													class="cursor-help"
+													title={getDanmakuLastSyncedTitle(pageInfo.danmaku_last_synced_at)}
+												>
+													{pageInfo.danmaku_last_synced_at}
+												</span>
 												<span
 													class="cursor-help"
 													title="显示最近一次写入到弹幕文件的条数。首次刷新通常是全量写入，之后会按日期增量追加。"
 												>
-													上次写入：{formatDanmakuWriteCount(pageInfo.danmaku_last_write_count)}
+													· 写入 {formatDanmakuWriteCount(pageInfo.danmaku_last_write_count)}
 												</span>
 											</div>
 										{/if}
@@ -1067,25 +1382,27 @@
 									<Button
 										size="sm"
 										variant="outline"
-										class="shrink-0"
+										class="h-7 shrink-0 cursor-pointer px-2.5 text-xs"
 										title={getRefreshPageDanmakuTitle(pageInfo.path)}
 										onclick={() => handleRefreshPageDanmaku(pageInfo.id)}
 										disabled={isRefreshingPage(pageInfo.id) || !pageInfo.path}
 									>
 										<RefreshCwIcon
-											class="mr-2 h-4 w-4 {isRefreshingPage(pageInfo.id) ? 'animate-spin' : ''}"
+											class="mr-1.5 h-3.5 w-3.5 {isRefreshingPage(pageInfo.id)
+												? 'animate-spin'
+												: ''}"
 										/>
 										{isRefreshingPage(pageInfo.id) ? '刷新中...' : '刷新弹幕'}
 									</Button>
 								</div>
 
-								<!-- 播放按钮区域 -->
-								<div class="flex justify-center gap-2">
+								<!-- 底部：播放与下载操作栏 -->
+								<div class="mt-auto flex flex-wrap items-center gap-2 border-t px-3.5 py-2.5">
 									{#if pageInfo.download_status[1] === 7}
 										<Button
 											size="sm"
 											variant="default"
-											class="flex-1"
+											class="h-8 flex-1 cursor-pointer text-xs"
 											title="播放已下载视频"
 											onclick={() => {
 												currentPlayingPageIndex = index;
@@ -1095,7 +1412,7 @@
 												if (videoData?.video.skip_reason) showSkipReasonToast();
 											}}
 										>
-											<PlayIcon class="mr-2 h-4 w-4" />
+											<PlayIcon class="mr-1.5 h-3.5 w-3.5" />
 											播放视频
 										</Button>
 									{/if}
@@ -1103,7 +1420,7 @@
 										<Button
 											size="sm"
 											variant="outline"
-											class="flex-1"
+											class="h-8 flex-1 cursor-pointer text-xs"
 											disabled={submittingDownloads.has(pageInfo.id) ||
 												queuedDownloads.has(pageInfo.id)}
 											onclick={() => queuePageDownload(pageInfo.id)}
@@ -1118,6 +1435,7 @@
 											<Button
 												size="sm"
 												variant="outline"
+												class="h-8 cursor-pointer text-xs"
 												disabled={cancellingDownloads.has(pageInfo.id)}
 												onclick={() => cancelPageDownload(pageInfo.id)}
 											>
@@ -1129,7 +1447,7 @@
 										<Button
 											size="sm"
 											variant="outline"
-											class="flex-1"
+											class="h-8 flex-1 cursor-pointer text-xs"
 											title="B站内嵌播放（清晰度由平台控制）"
 											onclick={() => {
 												currentPlayingPageIndex = index;
@@ -1138,7 +1456,7 @@
 												showVideoPlayer = true;
 											}}
 										>
-											<PlayIcon class="mr-2 h-4 w-4" />
+											<PlayIcon class="mr-1.5 h-3.5 w-3.5" />
 											在线播放
 										</Button>
 									{/if}
@@ -1318,6 +1636,41 @@
 			onsubmit={handleStatusEditorSubmit}
 		/>
 	{/if}
+
+	<!-- 重置确认对话框 -->
+	<AlertDialog.Root bind:open={resetDialogOpen}>
+		<AlertDialog.Content>
+			<AlertDialog.Header>
+				<AlertDialog.Title>确认重置</AlertDialog.Title>
+				<AlertDialog.Description>
+					<p class="mb-2">确定要重置视频 "{videoData?.video.name}" 的下载状态吗？</p>
+					<p class="text-muted-foreground text-sm">
+						• <strong>重置失败</strong>：仅重置失败的任务<br />
+						• <strong>强制重置</strong>：重置所有任务，重新下载
+					</p>
+				</AlertDialog.Description>
+			</AlertDialog.Header>
+			<AlertDialog.Footer>
+				<AlertDialog.Cancel>取消</AlertDialog.Cancel>
+				<Button
+					variant="secondary"
+					onclick={() => handleResetVideo(false)}
+					disabled={resetting}
+					title="仅重置失败的任务，已成功的任务保持不变"
+				>
+					{resetting ? '重置中...' : '重置失败'}
+				</Button>
+				<Button
+					variant="destructive"
+					onclick={() => handleResetVideo(true)}
+					disabled={resetting}
+					title="重置所有任务状态并重新下载，可能覆盖现有文件"
+				>
+					{resetting ? '重置中...' : '强制重置'}
+				</Button>
+			</AlertDialog.Footer>
+		</AlertDialog.Content>
+	</AlertDialog.Root>
 
 	<!-- 删除确认对话框 -->
 	{#if deleteDialogOpen}
