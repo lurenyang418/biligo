@@ -1,3 +1,7 @@
+ARG FFMPEG_IMAGE=ghcr.io/lurenyang418/biligo/ffmpeg:9.0.3-alpine3.25
+
+FROM ${FFMPEG_IMAGE} AS ffmpeg
+
 FROM --platform=$BUILDPLATFORM node:22-alpine AS web-build
 WORKDIR /src/web
 COPY web/package*.json ./
@@ -28,7 +32,9 @@ ARG BILIGO_IMAGE_REPOSITORY
 ARG BILIGO_RELEASE_CHANNEL=stable
 ARG BILIGO_IMAGE_BUILT_AT
 LABEL org.opencontainers.image.created="${BILIGO_IMAGE_BUILT_AT}"
-RUN apk add --no-cache ca-certificates tzdata ffmpeg
+RUN apk add --no-cache ca-certificates tzdata
+COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/local/bin/
+RUN ffmpeg -hide_banner -version >/dev/null && ffprobe -hide_banner -version >/dev/null
 WORKDIR /app
 COPY --from=go-build /out/biligo /usr/local/bin/biligo
 RUN mkdir -p /data /media

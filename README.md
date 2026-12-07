@@ -32,6 +32,13 @@ docker run -d --name biligo -p 2233:2233 \
   biligo:local
 ```
 
+镜像默认使用针对 `biligo` 媒体能力裁剪编译的精简静态 FFmpeg 基础层（构建定义见 [docker/ffmpeg/Dockerfile](docker/ffmpeg/Dockerfile)，由 `.github/workflows/ffmpeg.yml` 独立构建发布至 `ghcr.io/lurenyang418/biligo/ffmpeg`）。如需本地自建 FFmpeg 层再构建主镜像，可先构建并传入 `FFMPEG_IMAGE`：
+
+```sh
+docker build -f docker/ffmpeg/Dockerfile -t biligo-ffmpeg:local docker/ffmpeg
+docker build --build-arg FFMPEG_IMAGE=biligo-ffmpeg:local -t biligo:local .
+```
+
 NAS 上可将 `/data` 和 `/media` 替换为宿主机目录。容器默认以 `root` 运行以兼容各类宿主机挂载目录，如需非 root 运行可通过 `--user UID:GID` 指定。运行日志可通过 `docker logs biligo` 查看。
 
 > **安全提示**：为兼容浏览器 `<video>` 与 `<img>` 直接加载本地媒体和封面，媒体流与图片代理接口不校验管理 Token。建议在局域网/NAS 中使用；若需暴露至公网，请在反向代理层增加访问控制。

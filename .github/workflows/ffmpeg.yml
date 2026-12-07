@@ -1,0 +1,200 @@
+name: FFmpeg Image
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docker/ffmpeg/**"
+      - ".github/workflows/ffmpeg.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "docker/ffmpeg/**"
+      - ".github/workflows/ffmpeg.yml"
+      - "internal/media/ffmpeg_compat_test.go"
+  workflow_dispatch:
+
+concurrency:
+  group: ffmpeg-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build & Verify (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Resolve FFmpeg image metadata
+        id: meta
+        run: |
+          repo_lower="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          alpine_version="$(sed -n 's/^ARG ALPINE_VERSION=//p' docker/ffmpeg/Dockerfile | head -n 1)"
+          ffmpeg_version="$(sed -n 's/^ARG FFMPEG_VERSION=//p' docker/ffmpeg/Dockerfile | head -n 1)"
+          if [ -z "$alpine_version" ] || [ -z "$ffmpeg_version" ]; then
+            echo "Failed to parse ALPINE_VERSION or FFMPEG_VERSION from docker/ffmpeg/Dockerfile" >&2
+            exit 1
+          fi
+          {
+            echo "image=ghcr.io/${repo_lower}/ffmpeg"
+            echo "tag=${ffmpeg_version}-alpine${alpine_version}"
+            echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build native FFmpeg image for verification
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/ffmpeg
+          file: docker/ffmpeg/Dockerfile
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: biligo-ffmpeg:verify
+          cache-from: type=gha,scope=ffmpeg-${{ matrix.arch }}
+          cache-to: type=gha,scope=ffmpeg-${{ matrix.arch }},mode=max
+
+      - name: Compile media compatibility test binary
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go test -c -o /tmp/media.test ./internal/media
+
+      - name: Run biligo media compatibility suite against static FFmpeg
+        run: |
+          docker run --rm --entrypoint sh \
+            -v /tmp/media.test:/tmp/media.test:ro \
+            biligo-ffmpeg:verify -c '
+              set -eu
+              echo "=== Static FFmpeg size ==="
+              ls -lh /usr/local/bin/ffmpeg /usr/local/bin/ffprobe
+              apk add --no-cache ffmpeg >/dev/null
+              PATH="/usr/bin:/bin" \
+              BILIGO_MEDIA_TEST=1 \
+              BILIGO_CUSTOM_FFMPEG_PATH=/usr/local/bin/ffmpeg \
+              BILIGO_CUSTOM_FFPROBE_PATH=/usr/local/bin/ffprobe \
+              /tmp/media.test -test.v -test.run TestFFmpegCompatibility
+            '
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push verified image by digest
+        if: github.event_name != 'pull_request'
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/ffmpeg
+          file: docker/ffmpeg/Dockerfile
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ steps.meta.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.created=${{ steps.meta.outputs.built_at }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=Minimal static FFmpeg/FFprobe image tailored for biligo
+          cache-from: type=gha,scope=ffmpeg-${{ matrix.arch }}
+
+      - name: Export image digest
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p /tmp/digests
+          printf '%s\n' "${{ steps.push.outputs.digest }}" > "/tmp/digests/${{ matrix.arch }}"
+
+      - name: Upload image digest
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-digest-${{ matrix.arch }}
+          path: /tmp/digests/${{ matrix.arch }}
+          retention-days: 1
+
+  merge:
+    name: Publish Multi-Arch FFmpeg Manifest
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve FFmpeg image metadata
+        id: meta
+        run: |
+          repo_lower="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          alpine_version="$(sed -n 's/^ARG ALPINE_VERSION=//p' docker/ffmpeg/Dockerfile | head -n 1)"
+          ffmpeg_version="$(sed -n 's/^ARG FFMPEG_VERSION=//p' docker/ffmpeg/Dockerfile | head -n 1)"
+          {
+            echo "image=ghcr.io/${repo_lower}/ffmpeg"
+            echo "tag=${ffmpeg_version}-alpine${alpine_version}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download per-arch digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ffmpeg-digest-*
+          merge-multiple: true
+          path: /tmp/digests
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create and push multi-arch manifest
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          sources=()
+          for f in /tmp/digests/*; do
+            d="$(tr -d '[:space:]' < "$f")"
+            [ -n "$d" ] && sources+=("${IMAGE}@${d}")
+          done
+          if [ "${#sources[@]}" -eq 0 ]; then
+            echo "No image digests found to merge" >&2
+            exit 1
+          fi
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=${SOURCE_URL}" \
+            --annotation "index:org.opencontainers.image.description=Minimal static FFmpeg/FFprobe image tailored for biligo" \
+            -t "${IMAGE}:${TAG}" \
+            -t "${IMAGE}:latest" \
+            "${sources[@]}"
+          docker buildx imagetools inspect "${IMAGE}:${TAG}"

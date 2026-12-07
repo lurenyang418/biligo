@@ -25,61 +25,15 @@ permissions: {}
 jobs:
   verify:
     name: Verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install FFmpeg
-        run: |
-          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
-
-      - name: Check, lint, and build frontend
-        run: |
-          npm --prefix web ci
-          npm --prefix web run check
-          npm --prefix web run lint
-          npm --prefix web run build
-
-      - name: Go vet and test
-        env:
-          BILIGO_VERIFY_WEB: "1"
-          BILIGO_MEDIA_TEST: "1"
-        run: |
-          go vet ./cmd/... ./internal/... ./web
-          go test -race -count=1 ./cmd/... ./internal/... ./web
-
-  publish:
-    name: Build & Push GHCR Image
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     outputs:
       image_repository: ${{ steps.release.outputs.image_repository }}
       channel: ${{ steps.release.outputs.channel }}
+      version: ${{ steps.release.outputs.version }}
       prerelease: ${{ steps.release.outputs.prerelease }}
       built_at: ${{ steps.release.outputs.built_at }}
-      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -127,8 +81,61 @@ jobs:
             echo "built_at=${built_at}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
+      - name: Check, lint, and build frontend
+        run: |
+          npm --prefix web ci
+          npm --prefix web run check
+          npm --prefix web run lint
+          npm --prefix web run build
+
+      - name: Go vet and test
+        env:
+          BILIGO_VERIFY_WEB: "1"
+          BILIGO_MEDIA_TEST: "1"
+        run: |
+          go vet ./cmd/... ./internal/... ./web
+          go test -race -count=1 ./cmd/... ./internal/... ./web
+
+  build:
+    name: Build & Push (${{ matrix.arch }})
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -140,47 +147,134 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract Docker metadata
+      - name: Extract Docker labels
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ steps.release.outputs.image_repository }}
+          images: ${{ needs.verify.outputs.image_repository }}
+          flavor: |
+            latest=false
+          labels: |
+            org.opencontainers.image.created=${{ needs.verify.outputs.built_at }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=Go + Svelte 5 Bilibili video sync and download manager
+
+      - name: Build and push native image by digest
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ needs.verify.outputs.image_repository }},push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BILIGO_VERSION=${{ needs.verify.outputs.version }}
+            BILIGO_IMAGE_REPOSITORY=${{ needs.verify.outputs.image_repository }}
+            BILIGO_RELEASE_CHANNEL=${{ needs.verify.outputs.channel }}
+            BILIGO_IMAGE_BUILT_AT=${{ needs.verify.outputs.built_at }}
+          cache-from: type=gha,scope=biligo-${{ matrix.arch }}
+          cache-to: type=gha,scope=biligo-${{ matrix.arch }},mode=max
+
+      - name: Export image digest
+        run: |
+          mkdir -p /tmp/digests
+          printf '%s\n' "${{ steps.push.outputs.digest }}" > "/tmp/digests/${{ matrix.arch }}"
+
+      - name: Upload image digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: biligo-digest-${{ matrix.arch }}
+          path: /tmp/digests/${{ matrix.arch }}
+          retention-days: 1
+
+  merge:
+    name: Publish Multi-Arch GHCR Manifest
+    needs:
+      - verify
+      - build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
+    steps:
+      - name: Download per-arch digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: biligo-digest-*
+          merge-multiple: true
+          path: /tmp/digests
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ needs.verify.outputs.image_repository }}
           flavor: |
             latest=false
           tags: |
             type=ref,event=tag
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.release.outputs.channel == 'stable' }}
-            type=raw,value=latest,enable=${{ steps.release.outputs.channel == 'stable' }}
-            type=raw,value=beta,enable=${{ steps.release.outputs.channel == 'beta' }}
-            type=raw,value=dev,enable=${{ steps.release.outputs.channel == 'dev' }}
-          labels: |
-            org.opencontainers.image.created=${{ steps.release.outputs.built_at }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.description=Go + Svelte 5 Bilibili video sync and download manager
+            type=semver,pattern={{major}}.{{minor}},enable=${{ needs.verify.outputs.channel == 'stable' }}
+            type=raw,value=latest,enable=${{ needs.verify.outputs.channel == 'stable' }}
+            type=raw,value=beta,enable=${{ needs.verify.outputs.channel == 'beta' }}
+            type=raw,value=dev,enable=${{ needs.verify.outputs.channel == 'dev' }}
 
-      - name: Build and push multi-arch image
-        id: build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            BILIGO_VERSION=${{ steps.release.outputs.version }}
-            BILIGO_IMAGE_REPOSITORY=${{ steps.release.outputs.image_repository }}
-            BILIGO_RELEASE_CHANNEL=${{ steps.release.outputs.channel }}
-            BILIGO_IMAGE_BUILT_AT=${{ steps.release.outputs.built_at }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Create and push multi-arch manifest
+        id: manifest
+        env:
+          IMAGE_REPO: ${{ needs.verify.outputs.image_repository }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          tag_args=()
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && tag_args+=(-t "$tag")
+          done <<< "$TAGS"
+          if [ "${#tag_args[@]}" -eq 0 ]; then
+            echo "No Docker tags resolved for manifest" >&2
+            exit 1
+          fi
+
+          sources=()
+          for f in /tmp/digests/*; do
+            d="$(tr -d '[:space:]' < "$f")"
+            [ -n "$d" ] && sources+=("${IMAGE_REPO}@${d}")
+          done
+          if [ "${#sources[@]}" -eq 0 ]; then
+            echo "No image digests found to merge" >&2
+            exit 1
+          fi
+
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=${SOURCE_URL}" \
+            --annotation "index:org.opencontainers.image.description=Go + Svelte 5 Bilibili video sync and download manager" \
+            "${tag_args[@]}" \
+            "${sources[@]}"
+
+          first_tag="${tag_args[1]}"
+          docker buildx imagetools inspect "$first_tag"
+          digest="$(docker buildx imagetools inspect "$first_tag" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
   release:
     name: Create GitHub Release
-    needs: publish
+    needs:
+      - verify
+      - merge
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -191,11 +285,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          IMAGE_REPO: ${{ needs.publish.outputs.image_repository }}
-          CHANNEL: ${{ needs.publish.outputs.channel }}
-          PRERELEASE: ${{ needs.publish.outputs.prerelease }}
-          DIGEST: ${{ needs.publish.outputs.digest }}
-          BUILT_AT: ${{ needs.publish.outputs.built_at }}
+          IMAGE_REPO: ${{ needs.verify.outputs.image_repository }}
+          CHANNEL: ${{ needs.verify.outputs.channel }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          DIGEST: ${{ needs.merge.outputs.digest }}
+          BUILT_AT: ${{ needs.verify.outputs.built_at }}
         run: |
           channel_tag="latest"
           if [ "$CHANNEL" = "beta" ]; then
