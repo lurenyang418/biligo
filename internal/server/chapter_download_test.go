@@ -68,9 +68,9 @@ func testChapterDownload(t *testing.T, season bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(s.cfg.MediaDir, "favorites", "video-1")
+	dir := filepath.Join(s.cfg.MediaDir, "favorites", "fixture & video")
 	clipDir := dir
-	names := []string{"video-1-P1-C01", "video-1-P1-C02"}
+	names := []string{"fixture & video-C01", "fixture & video-C02"}
 	if season {
 		clipDir = filepath.Join(dir, "Season 01")
 		names = []string{"S01E01 - 开头", "S01E02 - 后半段"}

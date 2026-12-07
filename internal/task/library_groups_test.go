@@ -27,7 +27,7 @@ func TestBangumiDirectoryMetadataSharesOneShowAndPreservesUserFiles(t *testing.T
 		t.Fatal(err)
 	}
 	defer library.Close()
-	series := filepath.Join("shows", "bangumi-7")
+	series := filepath.Join("shows", "番剧 & 特别篇")
 	season := filepath.Join(series, "Season 02")
 	if err := library.MkdirAll(season, 0o750); err != nil {
 		t.Fatal(err)

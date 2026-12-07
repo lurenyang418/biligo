@@ -20,11 +20,15 @@ func (db *DB) NamingSettings(ctx context.Context) (naming.Settings, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	values := make(naming.Settings)
+	values := naming.DefaultSettings()
 	for rows.Next() {
 		var key, raw string
 		if err := rows.Scan(&key, &raw); err != nil {
 			return nil, err
+		}
+		var text string
+		if json.Unmarshal([]byte(raw), &text) == nil && text == "" {
+			continue
 		}
 		values[key] = json.RawMessage(raw)
 	}

@@ -2,12 +2,12 @@ import { toast } from 'svelte-sonner';
 import api from '$lib/api';
 import type { ConfigResponse, FilenamePreviewResponse } from '$lib/types';
 
-const DEFAULT_VIDEO_NAME = '{{upper_name}}';
-const DEFAULT_PAGE_NAME = '{{pubtime}}-{{bvid}}';
-const DEFAULT_MULTI_PAGE_NAME = 'P{{pid_pad}}.{{ptitle}}';
-const DEFAULT_BANGUMI_NAME = '{{title}} S{{season_pad}}E{{pid_pad}} - {{ptitle}}';
+const DEFAULT_VIDEO_NAME = '{{title}}';
+const DEFAULT_PAGE_NAME = '{{title}}';
+const DEFAULT_MULTI_PAGE_NAME = 'P{{pid_pad}} - {{ptitle}}';
+const DEFAULT_BANGUMI_NAME = '{{series_title}} S{{season_pad}}E{{pid_pad}} - {{ptitle}}';
 const DEFAULT_FOLDER_STRUCTURE = 'Season {{season_pad}}';
-const DEFAULT_BANGUMI_FOLDER_NAME = '{{title}}';
+const DEFAULT_BANGUMI_FOLDER_NAME = '{{series_title}}';
 const DEFAULT_COLLECTION_UNIFIED_NAME =
 	'S01E{{episode_pad}}{{#if is_multi_page}}P{{pid_pad}}{{/if}} - {{title}}';
 const PREVIEW_DEBOUNCE_MS = 300;
@@ -72,7 +72,7 @@ export class SettingsNamingStore {
 	bangumiFolderName = $state(DEFAULT_BANGUMI_FOLDER_NAME);
 	collectionFolderMode = $state('unified');
 	collectionUnifiedName = $state(DEFAULT_COLLECTION_UNIFIED_NAME);
-	timeFormat = $state('%Y%m%d%H%M%S');
+	timeFormat = $state('%Y-%m-%d');
 	nfoTimeType = $state('favtime');
 	nfoIncludeGenre = $state(true);
 

@@ -57,7 +57,7 @@ func TestAudioDownloadEmbedsCoverBeforePublication(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dir := filepath.Join(s.cfg.MediaDir, "audio", "video-1")
+			dir := filepath.Join(s.cfg.MediaDir, "audio", "fixture")
 			work := filepath.Join(dir, ".biligo-work", jobID)
 			if err := os.MkdirAll(work, 0o700); err != nil {
 				t.Fatal(err)
@@ -68,7 +68,7 @@ func TestAudioDownloadEmbedsCoverBeforePublication(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("generate M4A: %v %s", err, out)
 			}
-			final := filepath.Join(dir, "video-1-P1.m4a")
+			final := filepath.Join(dir, "fixture.m4a")
 			if tc.linked {
 				if err := os.Link(stage, final); err != nil {
 					t.Fatal(err)

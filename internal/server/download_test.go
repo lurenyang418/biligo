@@ -303,12 +303,12 @@ func testDownloadThroughWorkerToLocalPlayback(t *testing.T, kind database.ScanSo
 		t.Fatalf("configured filename not applied: %q", path)
 	}
 	if kind == database.BangumiKind {
-		showDir := filepath.Join(s.cfg.MediaDir, "bangumi", "bangumi-1")
+		showDir := filepath.Join(s.cfg.MediaDir, "bangumi", "fixture")
 		seasonDir := filepath.Join(showDir, "Season 01")
 		for file, fragments := range map[string][]string{
-			filepath.Join(showDir, "tvshow.nfo"):       {"<tvshow>", "<title>fixture</title>"},
-			filepath.Join(seasonDir, "season.nfo"):     {"<season>", "<seasonnumber>1</seasonnumber>"},
-			filepath.Join(seasonDir, "video-1-P1.nfo"): {"<episodedetails>", "<showtitle>fixture</showtitle>", ">ep88</uniqueid>"},
+			filepath.Join(showDir, "tvshow.nfo"):                       {"<tvshow>", "<title>fixture</title>"},
+			filepath.Join(seasonDir, "season.nfo"):                     {"<season>", "<seasonnumber>1</seasonnumber>"},
+			filepath.Join(seasonDir, "fixture S01E01 - first episode.nfo"): {"<episodedetails>", "<showtitle>fixture</showtitle>", ">ep88</uniqueid>"},
 		} {
 			content, err := os.ReadFile(file)
 			if err != nil {
@@ -516,7 +516,7 @@ func TestInterruptedDownloadReusesTaskAndPublishedFile(t *testing.T) {
 	if err != nil || state.State != database.TaskFailed {
 		t.Fatalf("expected exhausted retries: %+v (%v)", state, err)
 	}
-	destination := filepath.Join(s.cfg.MediaDir, "favorites", "video-1", "video-1-P1.mp4")
+	destination := filepath.Join(s.cfg.MediaDir, "favorites", "fixture", "fixture.mp4")
 	stage := filepath.Join(filepath.Dir(destination), ".biligo-work", id, "result.mp4")
 	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
 		t.Fatal(err)

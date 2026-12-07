@@ -227,7 +227,7 @@
 					<Input
 						id="video-name"
 						bind:value={store.videoName}
-						placeholder={`{{upper_name}}`}
+						placeholder={`{{title}}`}
 						class={store.multiPageNameHasPath ? 'border-orange-400 bg-orange-50' : ''}
 						oninput={(e) =>
 							store.handleVideoNameChange((e.target as HTMLInputElement)?.value || '')}
@@ -245,7 +245,7 @@
 					<Input
 						id="page-name"
 						bind:value={store.pageName}
-						placeholder={`{{pubtime}}-{{bvid}}`}
+						placeholder={`{{title}}`}
 						class={store.pageNameValid ? '' : 'border-red-500 focus:border-red-500'}
 					/>
 					{#if store.pageNameError}
@@ -261,7 +261,7 @@
 					<Input
 						id="multi-page-name"
 						bind:value={store.multiPageName}
-						placeholder={`P{{pid_pad}}.{{ptitle}}`}
+						placeholder={`P{{pid_pad}} - {{ptitle}}`}
 						class={!store.multiPageNameValid
 							? 'border-red-500 focus:border-red-500'
 							: store.videoNameHasPath && store.multiPageNameHasPath
@@ -350,7 +350,11 @@
 
 				<div class="space-y-2">
 					<Label for="bangumi-name">番剧文件名模板</Label>
-					<Input id="bangumi-name" bind:value={store.bangumiName} placeholder={`第{{pid_pad}}集`} />
+					<Input
+						id="bangumi-name"
+						bind:value={store.bangumiName}
+						placeholder={`{{series_title}} S{{season_pad}}E{{pid_pad}} - {{ptitle}}`}
+					/>
 					<p class="text-muted-foreground text-xs">控制番剧的季度文件夹和集数文件名</p>
 				</div>
 
@@ -359,7 +363,7 @@
 					<Input
 						id="bangumi-folder-name"
 						bind:value={store.bangumiFolderName}
-						placeholder={`{{title}}`}
+						placeholder={`{{series_title}}`}
 					/>
 					<p class="text-muted-foreground text-xs">控制番剧主文件夹的命名，包含元数据文件</p>
 				</div>
@@ -426,7 +430,11 @@
 
 			<div class="space-y-2">
 				<Label for="folder-structure">文件夹结构模板</Label>
-				<Input id="folder-structure" bind:value={store.folderStructure} placeholder="Season 1" />
+				<Input
+					id="folder-structure"
+					bind:value={store.folderStructure}
+					placeholder={`Season {{season_pad}}`}
+				/>
 				<p class="text-muted-foreground text-sm">定义视频文件的文件夹层级结构</p>
 			</div>
 
@@ -453,7 +461,7 @@
 
 				<div class="space-y-2">
 					<Label for="time-format">时间格式</Label>
-					<Input id="time-format" bind:value={store.timeFormat} placeholder="%Y%m%d%H%M%S" />
+					<Input id="time-format" bind:value={store.timeFormat} placeholder="%Y-%m-%d" />
 					<p class="text-muted-foreground text-sm">控制时间变量的显示格式</p>
 				</div>
 

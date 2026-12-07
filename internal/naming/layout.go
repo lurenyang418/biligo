@@ -11,6 +11,19 @@ import (
 
 type Settings map[string]json.RawMessage
 
+func DefaultSettings() Settings {
+	return Settings{
+		"video_name":              json.RawMessage(`"{{title}}"`),
+		"page_name":               json.RawMessage(`"{{title}}"`),
+		"multi_page_name":         json.RawMessage(`"P{{pid_pad}} - {{ptitle}}"`),
+		"bangumi_name":            json.RawMessage(`"{{series_title}} S{{season_pad}}E{{pid_pad}} - {{ptitle}}"`),
+		"folder_structure":        json.RawMessage(`"Season {{season_pad}}"`),
+		"bangumi_folder_name":     json.RawMessage(`"{{series_title}}"`),
+		"collection_unified_name": json.RawMessage(`"S01E{{episode_pad}}{{#if is_multi_page}}P{{pid_pad}}{{/if}} - {{title}}"`),
+		"time_format":             json.RawMessage(`"%Y-%m-%d"`),
+	}
+}
+
 func IsSetting(key string) bool {
 	switch key {
 	case "video_name", "page_name", "multi_page_name", "bangumi_name", "folder_structure",
