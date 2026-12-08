@@ -167,7 +167,7 @@ func validateRestore(ctx context.Context, path string) error {
 		switch version {
 		case bootstrapVersion, taskQueueVersion, catalogVersion, watchLaterCatalogVersion, collectionCatalogVersion,
 			submissionCatalogVersion, chapterCatalogVersion, chapterSeasonVersion, groupChaptersVersion, mediaMetadataVersion, playStreamCacheVersion, scanNotificationVersion,
-			videoSeasonVersion, videoEpisodeNumberVersion, scanStrategyVersion, submissionSeasonsVersion, downloadProgressVersion, downloadAverageVersion, downloadSamplesVersion, heiOverlayVersion:
+			videoSeasonVersion, videoEpisodeNumberVersion, sourceSidecarsVersion, scanStrategyVersion, submissionSeasonsVersion, downloadProgressVersion, downloadAverageVersion, downloadSamplesVersion, heiOverlayVersion:
 		default:
 			return ErrInvalidRestore
 		}

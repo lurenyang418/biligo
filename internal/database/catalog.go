@@ -23,6 +23,7 @@ const watchLaterCatalogVersion = "watch-later-catalog-v1"
 const playStreamCacheVersion = "play-stream-cache-v1"
 const videoSeasonVersion = "video-season-v1"
 const videoEpisodeNumberVersion = "video-episode-number-v1"
+const sourceSidecarsVersion = "source-sidecars-v1"
 const (
 	SyncFavoriteTask   = "sync_favorite"
 	SyncSubmissionTask = "sync_submission"
@@ -172,6 +173,9 @@ func (db *DB) InitializeCatalog(ctx context.Context) error {
 	if err := applyCatalogMigration(ctx, tx, submissionSeasonsVersion, submissionSeasonsSchema); err != nil {
 		return err
 	}
+	if err := ensureSourceSidecarColumns(ctx, tx); err != nil {
+		return err
+	}
 	if !db.LegacyCatalog {
 		if err := applyCatalogMigration(ctx, tx, mediaMetadataVersion, mediaMetadataSchema); err != nil {
 			return err
@@ -214,6 +218,37 @@ func applyCatalogMigration(ctx context.Context, tx *sql.Tx, version, schema stri
 	return err
 }
 
+func tableColumnExists(ctx context.Context, tx *sql.Tx, table, column string) (bool, error) {
+	var exists bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pragma_table_info('"+table+"') WHERE name=?)", column).Scan(&exists)
+	return exists, err
+}
+
+func ensureSourceSidecarColumns(ctx context.Context, tx *sql.Tx) error {
+	result, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO biligo_schema_migrations(version) VALUES (?)", sourceSidecarsVersion)
+	if err != nil {
+		return err
+	}
+	created, err := result.RowsAffected()
+	if err != nil || created == 0 {
+		return err
+	}
+	for _, table := range []string{"favorite", "collection", "submission", "watch_later", "video_source"} {
+		for _, column := range []string{"download_cover", "download_nfo"} {
+			exists, err := tableColumnExists(ctx, tx, table, column)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				if _, err := tx.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+column+" BOOLEAN NOT NULL DEFAULT 1"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 type FavoriteOptions struct {
 	FavoritePolicy
 	Filter           json.RawMessage `json:"filter_option"`
@@ -224,6 +259,8 @@ type FavoriteOptions struct {
 	FlatFolder       bool            `json:"flat_folder"`
 	SplitChapters    bool            `json:"split_chapters_after_download"`
 	Charge           *bool           `json:"download_charge_videos"`
+	Cover            *bool           `json:"download_cover"`
+	NFO              *bool           `json:"download_nfo"`
 	Danmaku          *bool           `json:"download_danmaku"`
 	Subtitle         *bool           `json:"download_subtitle"`
 	AISubtitle       *bool           `json:"download_ai_subtitle"`
@@ -346,16 +383,17 @@ func (db *DB) createScanSource(ctx context.Context, kind ScanSourceKind, fid int
 		created = legacyTimestamp(time.Now().Unix())
 	}
 	args = append(args, path, created, filter, keywords, options.KeywordMode,
-		options.AudioOnly, options.AudioOnlyM4AOnly, options.FlatFolder, options.SplitChapters, options.Charge, options.Danmaku,
+		options.AudioOnly, options.AudioOnlyM4AOnly, options.FlatFolder, options.SplitChapters, options.Charge,
+		options.Cover, options.NFO, options.Danmaku,
 		options.Subtitle, options.AISubtitle, language, options.AIRename, options.VideoPrompt, options.AudioPrompt,
 		options.RenameMultiPage, options.RenameCollection, options.RenameBangumi, options.RenameParent)
 	args = append(args, suffixArgs...)
 	var id int32
 	err = tx.QueryRowContext(ctx, `INSERT INTO `+kind.table()+`(`+prefix+`path,created_at,latest_row_at,scan_deleted_videos,enabled,filter_option,keyword_filters,keyword_filter_mode,
-        audio_only,audio_only_m4a_only,flat_folder,split_chapters_after_download,download_charge_videos,download_danmaku,
+        audio_only,audio_only_m4a_only,flat_folder,split_chapters_after_download,download_charge_videos,download_cover,download_nfo,download_danmaku,
         download_subtitle,download_ai_subtitle,ai_subtitle_language,ai_rename,ai_rename_video_prompt,ai_rename_audio_prompt,
         ai_rename_enable_multi_page,ai_rename_enable_collection,ai_rename_enable_bangumi,ai_rename_rename_parent_dir)
-        `+values+`?,?,'',0,1,?,?,?,?,?,?,?,COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),?,?,?,?,?,?,?,?`+suffix+" RETURNING id",
+        `+values+`?,?,'',0,1,?,?,?,?,?,?,?,COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),?,?,?,?,?,?,?,?`+suffix+" RETURNING id",
 		args...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, duplicate

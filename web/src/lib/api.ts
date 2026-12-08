@@ -438,6 +438,8 @@ class ApiClient {
 			generate_image_post_video?: boolean;
 			split_chapters_after_download?: boolean;
 			download_charge_videos?: boolean;
+			download_cover?: boolean;
+			download_nfo?: boolean;
 			download_danmaku?: boolean;
 			download_subtitle?: boolean;
 			download_ai_subtitle?: boolean;
@@ -464,6 +466,8 @@ class ApiClient {
 			generate_image_post_video?: boolean;
 			split_chapters_after_download: boolean;
 			download_charge_videos: boolean;
+			download_cover: boolean;
+			download_nfo: boolean;
 			download_danmaku: boolean;
 			download_subtitle: boolean;
 			download_ai_subtitle: boolean;
@@ -492,6 +496,8 @@ class ApiClient {
 			generate_image_post_video?: boolean;
 			split_chapters_after_download: boolean;
 			download_charge_videos: boolean;
+			download_cover: boolean;
+			download_nfo: boolean;
 			download_danmaku: boolean;
 			download_subtitle: boolean;
 			download_ai_subtitle: boolean;
@@ -1292,6 +1298,8 @@ export const api = {
 			generate_image_post_video?: boolean;
 			split_chapters_after_download?: boolean;
 			download_charge_videos?: boolean;
+			download_cover?: boolean;
+			download_nfo?: boolean;
 			download_danmaku?: boolean;
 			download_subtitle?: boolean;
 			download_ai_subtitle?: boolean;

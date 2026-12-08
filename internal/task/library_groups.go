@@ -140,14 +140,18 @@ type directoryNFO struct {
 }
 
 func publishLibraryGroup(ctx context.Context, client *bilibili.Client, library *os.Root, group libraryGroup,
-	meta database.PageMediaMetadata, genres []string, images map[string]bilibili.CoverImage,
+	meta database.PageMediaMetadata, genres []string, images map[string]bilibili.CoverImage, downloadCover bool,
 ) error {
 	if group.SeriesDir == "" {
 		return nil
 	}
-	poster, err := publishGroupPoster(ctx, client, library, group.SeriesDir, group.SeriesCover, images)
-	if err != nil {
-		return err
+	var poster string
+	var err error
+	if downloadCover {
+		poster, err = publishGroupPoster(ctx, client, library, group.SeriesDir, group.SeriesCover, images)
+		if err != nil {
+			return err
+		}
 	}
 	series := directoryNFO{
 		XMLName: xml.Name{Local: "tvshow"}, Title: group.Title, Genres: genres, Thumb: poster,
@@ -156,13 +160,16 @@ func publishLibraryGroup(ctx context.Context, client *bilibili.Client, library *
 	if err := publishDirectoryNFO(ctx, library, filepath.Join(group.SeriesDir, "tvshow.nfo"), series); err != nil || group.SeasonDir == "" {
 		return err
 	}
-	seasonCover := group.SeasonCover
-	if seasonCover == "" {
-		seasonCover = meta.Cover
-	}
-	poster, err = publishGroupPoster(ctx, client, library, group.SeasonDir, seasonCover, images)
-	if err != nil {
-		return err
+	poster = ""
+	if downloadCover {
+		seasonCover := group.SeasonCover
+		if seasonCover == "" {
+			seasonCover = meta.Cover
+		}
+		poster, err = publishGroupPoster(ctx, client, library, group.SeasonDir, seasonCover, images)
+		if err != nil {
+			return err
+		}
 	}
 	seasonTitle := group.SeasonTitle
 	if seasonTitle == "" {

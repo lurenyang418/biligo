@@ -39,6 +39,7 @@ func TestSourceDownloadOptionsPatchUpdatesTheWorkerSettings(t *testing.T) {
 	}{
 		{"favorite/1", `{"audio_only":true}`, "", "", http.StatusUnauthorized},
 		{"favorite/1", `{"audio_only":true,"audio_only_m4a_only":true,"flat_folder":true,"ai_subtitle_language":" en "}`, "fixture-token", `"ai_subtitle_language":"en"`, http.StatusOK},
+		{"favorite/1", `{"download_cover":false,"download_nfo":false}`, "fixture-token", `"download_nfo":false`, http.StatusOK},
 		{"favorite/1", `{"filter_option":` + filter + `}`, "fixture-token", `"codecs":["AVC"]`, http.StatusOK},
 		{"favorite/1", `{"audio_only":false,"filter_option":{"codecs":[]}}`, "fixture-token", "", http.StatusBadRequest},
 		{"collection/1", `{"collection_aggregate_enabled":true}`, "fixture-token", `"collection_aggregate_enabled":true`, http.StatusOK},
@@ -65,11 +66,13 @@ func TestSourceDownloadOptionsPatchUpdatesTheWorkerSettings(t *testing.T) {
 		t.Fatalf("remove source filter: %d %s", rec.Code, rec.Body)
 	}
 	page, err = db.DownloadPage(ctx, 1)
-	if err != nil || !page.AudioOnly || page.M4AOnly || !page.DownloadDanmaku || !page.DownloadSubtitle || page.Filter != nil {
+	if err != nil || !page.AudioOnly || page.M4AOnly || !page.DownloadDanmaku || !page.DownloadSubtitle ||
+		page.DownloadCover || page.DownloadNFO || page.Filter != nil {
 		t.Fatalf("retained worker settings: %+v (%v)", page, err)
 	}
 	sources, err := db.ListVideoSources(ctx)
 	if err != nil || len(sources.Bangumi) != 1 || sources.Bangumi[0].AudioOnly || !sources.Bangumi[0].DownloadDanmaku ||
+		!sources.Bangumi[0].DownloadCover || !sources.Bangumi[0].DownloadNFO ||
 		len(sources.Pugv) != 1 || !sources.Pugv[0].AudioOnly || sources.Pugv[0].DownloadDanmaku {
 		t.Fatalf("episode settings were not isolated by type: %+v (%v)", sources, err)
 	}

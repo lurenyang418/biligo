@@ -17,6 +17,8 @@ type SourceOptionsPatch struct {
 	Flat              *bool           `json:"flat_folder"`
 	SplitChapters     *bool           `json:"split_chapters_after_download"`
 	Charge            *bool           `json:"download_charge_videos"`
+	Cover             *bool           `json:"download_cover"`
+	NFO               *bool           `json:"download_nfo"`
 	Danmaku           *bool           `json:"download_danmaku"`
 	Subtitle          *bool           `json:"download_subtitle"`
 	AISubtitle        *bool           `json:"download_ai_subtitle"`
@@ -84,6 +86,7 @@ func (db *DB) PatchSourceOptions(ctx context.Context, kind string, id int32, pat
 		audio_only=COALESCE(?,audio_only),audio_only_m4a_only=COALESCE(?,audio_only_m4a_only),
 		flat_folder=COALESCE(?,flat_folder),split_chapters_after_download=COALESCE(?,split_chapters_after_download),
 		download_charge_videos=COALESCE(?,download_charge_videos),
+		download_cover=COALESCE(?,download_cover),download_nfo=COALESCE(?,download_nfo),
 		download_danmaku=COALESCE(?,download_danmaku),download_subtitle=COALESCE(?,download_subtitle),
 		download_ai_subtitle=COALESCE(?,download_ai_subtitle),ai_subtitle_language=COALESCE(?,ai_subtitle_language),
 		ai_rename=COALESCE(?,ai_rename),ai_rename_video_prompt=COALESCE(?,ai_rename_video_prompt),
@@ -91,7 +94,7 @@ func (db *DB) PatchSourceOptions(ctx context.Context, kind string, id int32, pat
 		ai_rename_enable_collection=COALESCE(?,ai_rename_enable_collection),ai_rename_enable_bangumi=COALESCE(?,ai_rename_enable_bangumi),
 		ai_rename_rename_parent_dir=COALESCE(?,ai_rename_rename_parent_dir),
 		filter_option=CASE WHEN ? THEN ? ELSE filter_option END`
-	args := []any{patch.AudioOnly, patch.M4AOnly, patch.Flat, patch.SplitChapters, patch.Charge, patch.Danmaku, patch.Subtitle,
+	args := []any{patch.AudioOnly, patch.M4AOnly, patch.Flat, patch.SplitChapters, patch.Charge, patch.Cover, patch.NFO, patch.Danmaku, patch.Subtitle,
 		patch.AISubtitle, patch.SubtitleLanguage, patch.Rename, patch.VideoPrompt, patch.AudioPrompt, patch.RenameMultiPage,
 		patch.RenameCollection, patch.RenameBangumi, patch.RenameParent, len(patch.Filter) != 0, filter}
 	args = append(args, whereArgs...)

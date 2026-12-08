@@ -56,6 +56,8 @@ type VideoSource struct {
 	FlatFolder                      bool          `json:"flat_folder"`
 	SplitChaptersAfterDownload      bool          `json:"split_chapters_after_download"`
 	DownloadChargeVideos            bool          `json:"download_charge_videos"`
+	DownloadCover                   bool          `json:"download_cover"`
+	DownloadNFO                     bool          `json:"download_nfo"`
 	DownloadDanmaku                 bool          `json:"download_danmaku"`
 	DownloadSubtitle                bool          `json:"download_subtitle"`
 	DownloadAISubtitle              bool          `json:"download_ai_subtitle"`
@@ -163,7 +165,15 @@ const (
 )
 
 func readSourceRows(ctx context.Context, tx *sql.Tx, kind sourceKind, selectTail string, target *[]VideoSource, args ...any) error {
-	rows, err := tx.QueryContext(ctx, "SELECT "+commonSourceColumns+", "+selectTail+" ORDER BY id", args...)
+	hasSidecars, err := tableColumnExists(ctx, tx, "favorite", "download_cover")
+	if err != nil {
+		return err
+	}
+	sidecarCols := "1, 1"
+	if hasSidecars {
+		sidecarCols = "download_cover, download_nfo"
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT "+commonSourceColumns+", "+sidecarCols+", "+selectTail+" ORDER BY id", args...)
 	if err != nil {
 		return err
 	}
@@ -179,6 +189,7 @@ func readSourceRows(ctx context.Context, tx *sql.Tx, kind sourceKind, selectTail
 			&s.SplitChaptersAfterDownload, &s.DownloadChargeVideos, &s.DownloadDanmaku, &s.DownloadSubtitle,
 			&s.DownloadAISubtitle, &s.AISubtitleLanguage, &s.AIRename, &s.AIRenameVideoPrompt, &s.AIRenameAudioPrompt,
 			&s.AIRenameEnableMultiPage, &s.AIRenameEnableCollection, &s.AIRenameEnableBangumi, &s.AIRenameRenameParentDir,
+			&s.DownloadCover, &s.DownloadNFO,
 		}
 		fields = append(fields, &s.Name)
 		switch kind {

@@ -57,14 +57,24 @@ func downloadLibrarySidecars(ctx context.Context, db *database.DB, client *bilib
 	cover := existingLibraryCover(library, stem)
 	var coverErr, nfoErr error
 	mask, state := 0, 0
-	if page.Status&database.PageCoverMask != database.PageCoverMask {
+	if !page.DownloadCover {
+		if page.Status&database.PageCoverMask != database.PageCoverMask {
+			mask |= database.PageCoverMask
+			state |= librarySidecarStatus(nil)
+		}
+	} else if page.Status&database.PageCoverMask != database.PageCoverMask {
 		if cover == "" {
 			cover, coverErr = fetchLibraryCover(sidecarCtx, client, library, meta, stem, images)
 		}
 		mask |= database.PageCoverMask
 		state |= librarySidecarStatus(coverErr)
 	}
-	if coverErr == nil {
+	if !page.DownloadNFO {
+		if page.Status&database.PageNFOMask != database.PageNFOMask {
+			mask |= database.PageNFOMask
+			state |= librarySidecarStatus(nil) << 6
+		}
+	} else if coverErr == nil {
 		group, groupErr := libraryGroupForPage(sidecarCtx, db, page, meta, library.Name(), mediaPath)
 		if groupErr != nil {
 			nfoErr = groupErr
@@ -168,7 +178,7 @@ func createLibraryNFO(ctx context.Context, db *database.DB, client *bilibili.Cli
 			return err
 		}
 	}
-	return publishLibraryGroup(ctx, client, library, group, meta, genres, images)
+	return publishLibraryGroup(ctx, client, library, group, meta, genres, images, page.DownloadCover)
 }
 
 func renderLibraryNFO(page database.DownloadPage, meta database.PageMediaMetadata, cover, mode string, genres []string, group libraryGroup) (string, error) {

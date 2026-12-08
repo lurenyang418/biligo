@@ -47,6 +47,8 @@
 	import FileAudioIcon from '@lucide/svelte/icons/file-audio';
 	import FolderSyncIcon from '@lucide/svelte/icons/folder-sync';
 	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
+	import ImageIcon from '@lucide/svelte/icons/image';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import MessageSquareTextIcon from '@lucide/svelte/icons/message-square-text';
 	import SubtitlesIcon from '@lucide/svelte/icons/subtitles';
 	import LanguagesIcon from '@lucide/svelte/icons/languages';
@@ -633,6 +635,60 @@
 					updateSourceInStore('submission', sourceId, (source) => ({
 						...source,
 						use_dynamic_api: data.use_dynamic_api
+					}));
+				}
+			}
+		);
+	}
+
+	// 切换下载封面设置
+	async function handleToggleDownloadCover(
+		sourceType: string,
+		sourceId: number,
+		currentDownloadCover: boolean
+	) {
+		const newDownloadCover = !currentDownloadCover;
+		await updateAndApply(
+			() =>
+				api.updateVideoSourceDownloadOptions(sourceType, sourceId, {
+					download_cover: newDownloadCover
+				}),
+			{
+				successToast: () => ({
+					title: '设置更新成功',
+					description: newDownloadCover ? '已启用本地封面下载' : '已禁用本地封面下载'
+				}),
+				applyLocalUpdate: (data) => {
+					updateSourceInStore(sourceType, sourceId, (source) => ({
+						...source,
+						download_cover: data.download_cover
+					}));
+				}
+			}
+		);
+	}
+
+	// 切换生成 NFO 设置
+	async function handleToggleDownloadNfo(
+		sourceType: string,
+		sourceId: number,
+		currentDownloadNfo: boolean
+	) {
+		const newDownloadNfo = !currentDownloadNfo;
+		await updateAndApply(
+			() =>
+				api.updateVideoSourceDownloadOptions(sourceType, sourceId, {
+					download_nfo: newDownloadNfo
+				}),
+			{
+				successToast: () => ({
+					title: '设置更新成功',
+					description: newDownloadNfo ? '已启用 NFO 元数据生成' : '已禁用 NFO 元数据生成'
+				}),
+				applyLocalUpdate: (data) => {
+					updateSourceInStore(sourceType, sourceId, (source) => ({
+						...source,
+						download_nfo: data.download_nfo
 					}));
 				}
 			}
@@ -1465,6 +1521,46 @@
 												</Button>
 											{/if}
 
+											<!-- 下载封面 -->
+											<Button
+												size="sm"
+												variant="ghost"
+												onclick={() =>
+													handleToggleDownloadCover(
+														sourceConfig.type,
+														source.id,
+														source.download_cover ?? true
+													)}
+												title={source.download_cover !== false ? '禁用封面下载' : '启用封面下载'}
+												class="h-8 w-8 p-0"
+											>
+												<ImageIcon
+													class="h-4 w-4 {source.download_cover !== false
+														? 'text-green-600'
+														: 'text-gray-400'}"
+												/>
+											</Button>
+
+											<!-- 生成 NFO -->
+											<Button
+												size="sm"
+												variant="ghost"
+												onclick={() =>
+													handleToggleDownloadNfo(
+														sourceConfig.type,
+														source.id,
+														source.download_nfo ?? true
+													)}
+												title={source.download_nfo !== false ? '禁用 NFO 生成' : '启用 NFO 生成'}
+												class="h-8 w-8 p-0"
+											>
+												<FileTextIcon
+													class="h-4 w-4 {source.download_nfo !== false
+														? 'text-green-600'
+														: 'text-gray-400'}"
+												/>
+											</Button>
+
 											<!-- 下载弹幕 -->
 											<Button
 												size="sm"
@@ -1613,7 +1709,7 @@
 	bind:inheritGlobal={filterOptionStore.inheritGlobal}
 	bind:filterOptionDraft={filterOptionStore.draft}
 	saving={filterOptionStore.saving}
-	onSave={filterOptionStore.save}
+	onSave={() => filterOptionStore.save()}
 />
 
 <!-- 删除确认对话框 -->

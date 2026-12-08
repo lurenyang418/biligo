@@ -41,6 +41,7 @@ type DownloadPage struct {
 	Status                                                   uint32
 	AudioOnly, M4AOnly, Flat, Enabled, Charge, ChargeAllowed bool
 	Filter                                                   *StreamFilter
+	DownloadCover, DownloadNFO                               bool
 	DownloadDanmaku, DownloadSubtitle, DownloadAISubtitle    bool
 	AISubtitleLanguage                                       string
 	SplitChapters                                            bool
@@ -65,6 +66,8 @@ func readDownloadPage(ctx context.Context, reader taskQueryer, id int32) (Downlo
         v.is_charge_video,COALESCE(e.download_charge_videos,c.download_charge_videos,f.download_charge_videos,s.download_charge_videos,w.download_charge_videos),
         CASE WHEN e.id IS NOT NULL THEN e.filter_option WHEN c.id IS NOT NULL THEN c.filter_option WHEN f.id IS NOT NULL THEN f.filter_option WHEN s.id IS NOT NULL THEN s.filter_option ELSE w.filter_option END,
         (SELECT value_json FROM config_items WHERE key_name='filter_option'),
+        COALESCE(e.download_cover,c.download_cover,f.download_cover,s.download_cover,w.download_cover,1),
+        COALESCE(e.download_nfo,c.download_nfo,f.download_nfo,s.download_nfo,w.download_nfo,1),
         COALESCE(e.download_danmaku,c.download_danmaku,f.download_danmaku,s.download_danmaku,w.download_danmaku),
         COALESCE(e.download_subtitle,c.download_subtitle,f.download_subtitle,s.download_subtitle,w.download_subtitle),
         COALESCE(e.download_ai_subtitle,c.download_ai_subtitle,f.download_ai_subtitle,s.download_ai_subtitle,w.download_ai_subtitle),
@@ -86,7 +89,7 @@ func readDownloadPage(ctx context.Context, reader taskQueryer, id int32) (Downlo
         LEFT JOIN submission s ON s.id=v.submission_id
         LEFT JOIN watch_later w ON w.id=v.watch_later_id
         WHERE p.id=? AND v.deleted=0 AND v.valid=1 AND (e.id IS NOT NULL OR c.id IS NOT NULL OR f.id IS NOT NULL OR s.id IS NOT NULL OR w.id IS NOT NULL)`, id).Scan(&page.ID, &page.PID, &page.CID, &page.VideoID, &page.BVID,
-		&page.Title, &page.EpisodeID, &page.EpisodeType, &page.Folder, &page.Path, &page.Status, &page.AudioOnly, &page.M4AOnly, &page.Flat, &page.Enabled, &page.Charge, &page.ChargeAllowed, &filter, &globalFilter, &page.DownloadDanmaku, &page.DownloadSubtitle, &page.DownloadAISubtitle, &page.AISubtitleLanguage, &page.SourceSplitsChapters, &singlePage, &page.ChapterStartMS, &page.ChapterEndMS,
+		&page.Title, &page.EpisodeID, &page.EpisodeType, &page.Folder, &page.Path, &page.Status, &page.AudioOnly, &page.M4AOnly, &page.Flat, &page.Enabled, &page.Charge, &page.ChargeAllowed, &filter, &globalFilter, &page.DownloadCover, &page.DownloadNFO, &page.DownloadDanmaku, &page.DownloadSubtitle, &page.DownloadAISubtitle, &page.AISubtitleLanguage, &page.SourceSplitsChapters, &singlePage, &page.ChapterStartMS, &page.ChapterEndMS,
 		&page.ChapterSeriesDir, &page.CollectionID, &page.CollectionSeason, &page.CollectionAggregate, &page.SubmissionID, &page.ChapterFirstEpisode, &page.GroupChapterKey)
 	if err != nil {
 		return page, err
@@ -100,6 +103,8 @@ func readDownloadPage(ctx context.Context, reader taskQueryer, id int32) (Downlo
 		}
 	}
 	if page.AudioOnly && page.M4AOnly {
+		page.DownloadCover = false
+		page.DownloadNFO = false
 		page.DownloadDanmaku = false
 		page.DownloadSubtitle = false
 	}

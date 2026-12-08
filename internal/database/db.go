@@ -47,9 +47,9 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		if probeErr == nil && hasMarkerTable != 0 {
 			probeErr = probe.QueryRowContext(ctx, `SELECT
 				count(CASE WHEN version = ? THEN 1 END) = 1
-				AND count(CASE WHEN version NOT IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) THEN 1 END) = 0,
+				AND count(CASE WHEN version NOT IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) THEN 1 END) = 0,
 				count(CASE WHEN version = ? THEN 1 END) = 1
-				FROM biligo_schema_migrations`, bootstrapVersion, bootstrapVersion, taskQueueVersion, catalogVersion, watchLaterCatalogVersion, collectionCatalogVersion, submissionCatalogVersion, chapterCatalogVersion, chapterSeasonVersion, groupChaptersVersion, mediaMetadataVersion, playStreamCacheVersion, scanNotificationVersion, videoSeasonVersion, videoEpisodeNumberVersion, scanStrategyVersion, submissionSeasonsVersion, downloadProgressVersion, downloadAverageVersion, downloadSamplesVersion, heiOverlayVersion, heiOverlayVersion).Scan(&hasBiligoMarker, &legacyCatalog)
+				FROM biligo_schema_migrations`, bootstrapVersion, bootstrapVersion, taskQueueVersion, catalogVersion, watchLaterCatalogVersion, collectionCatalogVersion, submissionCatalogVersion, chapterCatalogVersion, chapterSeasonVersion, groupChaptersVersion, mediaMetadataVersion, playStreamCacheVersion, scanNotificationVersion, videoSeasonVersion, videoEpisodeNumberVersion, sourceSidecarsVersion, scanStrategyVersion, submissionSeasonsVersion, downloadProgressVersion, downloadAverageVersion, downloadSamplesVersion, heiOverlayVersion, heiOverlayVersion).Scan(&hasBiligoMarker, &legacyCatalog)
 		}
 		_ = probe.Close()
 		if probeErr != nil {

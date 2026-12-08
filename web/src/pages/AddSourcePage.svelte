@@ -843,6 +843,8 @@
 			options.flatFolder = false;
 			options.splitChaptersAfterDownload = false;
 			options.downloadChargeVideos = true;
+			options.downloadCover = true;
+			options.downloadNfo = true;
 			options.downloadDanmaku = true;
 			options.downloadSubtitle = true;
 			options.downloadAiSubtitle = true;
@@ -2349,6 +2351,84 @@
 									{/if}
 								{/if}
 
+								<!-- 下载封面 -->
+								<div
+									class="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-700"
+								>
+									<div class="flex items-center gap-2">
+										<svg
+											class="h-4 w-4 text-gray-600 dark:text-gray-400"
+											fill="none"
+											stroke="currentColor"
+											viewBox="0 0 24 24"
+										>
+											<path
+												stroke-linecap="round"
+												stroke-linejoin="round"
+												stroke-width="2"
+												d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+											/>
+										</svg>
+										<div>
+											<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
+												>下载封面</span
+											>
+											<p class="text-[10px] text-gray-500 dark:text-gray-400">
+												下载本地封面图（thumb / poster）
+											</p>
+										</div>
+									</div>
+									<label class="relative inline-flex cursor-pointer items-center">
+										<input
+											type="checkbox"
+											bind:checked={options.downloadCover}
+											class="peer sr-only"
+										/>
+										<div
+											class="peer h-5 w-9 rounded-full bg-gray-300 peer-checked:bg-blue-600 peer-focus:ring-2 peer-focus:ring-blue-500 peer-focus:outline-none after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-white dark:bg-gray-600 dark:peer-checked:bg-blue-500"
+										></div>
+									</label>
+								</div>
+
+								<!-- 生成 NFO -->
+								<div
+									class="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-700"
+								>
+									<div class="flex items-center gap-2">
+										<svg
+											class="h-4 w-4 text-gray-600 dark:text-gray-400"
+											fill="none"
+											stroke="currentColor"
+											viewBox="0 0 24 24"
+										>
+											<path
+												stroke-linecap="round"
+												stroke-linejoin="round"
+												stroke-width="2"
+												d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+											/>
+										</svg>
+										<div>
+											<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
+												>生成 NFO</span
+											>
+											<p class="text-[10px] text-gray-500 dark:text-gray-400">
+												生成媒体库元数据文件（.nfo）
+											</p>
+										</div>
+									</div>
+									<label class="relative inline-flex cursor-pointer items-center">
+										<input
+											type="checkbox"
+											bind:checked={options.downloadNfo}
+											class="peer sr-only"
+										/>
+										<div
+											class="peer h-5 w-9 rounded-full bg-gray-300 peer-checked:bg-blue-600 peer-focus:ring-2 peer-focus:ring-blue-500 peer-focus:outline-none after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-white dark:bg-gray-600 dark:peer-checked:bg-blue-500"
+										></div>
+									</label>
+								</div>
+
 								<!-- 下载弹幕 -->
 								<div
 									class="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-700"
@@ -2761,14 +2841,14 @@
 												<Input
 													bind:value={filter.newWhitelist}
 													placeholder="输入关键词"
-													onkeydown={filter.handleWhitelistKeydown}
+													onkeydown={(e) => filter.handleWhitelistKeydown(e)}
 													disabled={filter.validatingWhitelist}
 													class="h-8 flex-1 text-xs"
 												/>
 												<Button
 													type="button"
 													size="sm"
-													onclick={filter.addWhitelist}
+													onclick={() => filter.addWhitelist()}
 													disabled={!filter.newWhitelist.trim() || filter.validatingWhitelist}
 													class="h-8 bg-green-600 px-2 text-xs hover:bg-green-700"
 												>
@@ -2825,14 +2905,14 @@
 												<Input
 													bind:value={filter.newBlacklist}
 													placeholder="输入关键词"
-													onkeydown={filter.handleBlacklistKeydown}
+													onkeydown={(e) => filter.handleBlacklistKeydown(e)}
 													disabled={filter.validatingBlacklist}
 													class="h-8 flex-1 text-xs"
 												/>
 												<Button
 													type="button"
 													size="sm"
-													onclick={filter.addBlacklist}
+													onclick={() => filter.addBlacklist()}
 													disabled={!filter.newBlacklist.trim() || filter.validatingBlacklist}
 													class="h-8 bg-red-600 px-2 text-xs hover:bg-red-700"
 												>
@@ -3491,7 +3571,7 @@
 											type="button"
 											size="sm"
 											variant="outline"
-											onclick={bangumi.fetchSeasons}
+											onclick={() => bangumi.fetchSeasons()}
 										>
 											重新获取
 										</Button>
@@ -3525,7 +3605,7 @@
 										size="sm"
 										variant="outline"
 										class="h-7 px-2 text-xs"
-										onclick={pugv.toggleAll}
+										onclick={() => pugv.toggleAll()}
 									>
 										{pugv.selectedSeasonIds.length > 0 ? '取消全选' : '全选'}
 									</Button>
@@ -3536,7 +3616,7 @@
 									</span>
 								{/if}
 								<button
-									onclick={pugv.clear}
+									onclick={() => pugv.clear()}
 									class="p-1 text-xl text-indigo-500 hover:text-indigo-700 dark:text-indigo-300"
 								>
 									<X class="h-5 w-5" />
@@ -3635,7 +3715,12 @@
 									class="m-2"
 								>
 									{#snippet actions()}
-										<Button type="button" size="sm" variant="outline" onclick={pugv.fetchCourses}>
+										<Button
+											type="button"
+											size="sm"
+											variant="outline"
+											onclick={() => pugv.fetchCourses()}
+										>
 											重新获取
 										</Button>
 									{/snippet}

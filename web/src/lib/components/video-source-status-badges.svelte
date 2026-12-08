@@ -40,6 +40,12 @@
 	{#if source.use_dynamic_api}
 		<span class="text-blue-600">动态API已启用</span>
 	{/if}
+	{#if source.download_cover === false}
+		<span class="text-gray-500">封面下载已禁用</span>
+	{/if}
+	{#if source.download_nfo === false}
+		<span class="text-gray-500">NFO 已禁用</span>
+	{/if}
 	{#if source.download_danmaku === false}
 		<span class="text-gray-500">弹幕下载已禁用</span>
 	{/if}
