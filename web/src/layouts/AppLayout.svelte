@@ -68,16 +68,21 @@
 		return routeId !== null && item.routes.includes(routeId);
 	}
 
+	function isModifiedClick(event: MouseEvent): boolean {
+		return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+	}
+
 	function handleLogoClick(event: MouseEvent) {
+		if (isModifiedClick(event)) return;
 		event.preventDefault();
 		clearAll();
 		mobileMenuOpen = false;
 		goto(resolve('/'));
 	}
 
-	function handleNavClick(href: Pathname) {
+	function handleNavClick(event: MouseEvent) {
+		if (isModifiedClick(event)) return;
 		mobileMenuOpen = false;
-		goto(resolve(href));
 	}
 
 	// 退出登录
@@ -224,9 +229,9 @@
 						<nav class="hidden items-center gap-1 md:flex" aria-label="主导航">
 							{#each NAV_ITEMS as item (item.href)}
 								{@const active = isNavActive(item, $page.routeId)}
-								<button
-									type="button"
-									onclick={() => handleNavClick(item.href)}
+								<a
+									href={resolve(item.href)}
+									onclick={handleNavClick}
 									aria-current={active ? 'page' : undefined}
 									class="flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors {active
 										? 'bg-accent text-foreground font-medium'
@@ -234,7 +239,7 @@
 								>
 									<svelte:component this={item.icon} class="h-4 w-4" />
 									<span>{item.label}</span>
-								</button>
+								</a>
 							{/each}
 						</nav>
 					</div>
@@ -318,9 +323,9 @@
 					>
 						{#each NAV_ITEMS as item (item.href)}
 							{@const active = isNavActive(item, $page.routeId)}
-							<button
-								type="button"
-								onclick={() => handleNavClick(item.href)}
+							<a
+								href={resolve(item.href)}
+								onclick={handleNavClick}
 								aria-current={active ? 'page' : undefined}
 								class="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors {active
 									? 'bg-accent text-foreground font-medium'
@@ -328,7 +333,7 @@
 							>
 								<svelte:component this={item.icon} class="h-4 w-4" />
 								<span>{item.label}</span>
-							</button>
+							</a>
 						{/each}
 					</nav>
 				{/if}

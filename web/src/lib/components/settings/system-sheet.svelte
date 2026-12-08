@@ -9,10 +9,14 @@
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import type { MainConfigStore } from '$lib/stores/settings/config.svelte';
 
-	export let store: MainConfigStore;
-	export let open = false;
-	export let onOpenChange: (open: boolean) => void = () => {};
-	export let isMobile = false;
+	interface Props {
+		store: MainConfigStore;
+		open?: boolean;
+		onOpenChange?: (open: boolean) => void;
+		isMobile?: boolean;
+	}
+
+	let { store, open = false, onOpenChange = () => {}, isMobile = false }: Props = $props();
 </script>
 
 <!-- 常规与代理设置面板 -->

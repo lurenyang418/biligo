@@ -13,14 +13,25 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import type { SettingsNamingStore } from '$lib/stores/settings/naming.svelte';
 
-	export let store: SettingsNamingStore;
-	export let open = false;
-	export let onOpenChange: (open: boolean) => void = () => {};
-	export let isMobile = false;
-	export let saving = false;
-	export let onSave: () => void = () => {};
+	interface Props {
+		store: SettingsNamingStore;
+		open?: boolean;
+		onOpenChange?: (open: boolean) => void;
+		isMobile?: boolean;
+		saving?: boolean;
+		onSave?: () => void;
+	}
 
-	let showHelp = false;
+	let {
+		store,
+		open = false,
+		onOpenChange = () => {},
+		isMobile = false,
+		saving = false,
+		onSave = () => {}
+	}: Props = $props();
+
+	let showHelp = $state(false);
 
 	const variableHelp = {
 		video: [
@@ -61,8 +72,9 @@
 		{ value: 'pubtime', label: '发布时间' }
 	];
 
-	$: hasValidationError =
-		!store.pageNameValid || !store.multiPageNameValid || !store.collectionUnifiedNameValid;
+	const hasValidationError = $derived(
+		!store.pageNameValid || !store.multiPageNameValid || !store.collectionUnifiedNameValid
+	);
 </script>
 
 <!-- 文件命名设置抽屉 / 内联面板 -->

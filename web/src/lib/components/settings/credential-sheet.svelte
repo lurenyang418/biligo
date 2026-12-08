@@ -11,16 +11,26 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import type { CredentialSettingsStore } from '$lib/stores/settings/credential.svelte';
 
-	export let store: CredentialSettingsStore;
-	export let open = false;
-	export let onOpenChange: (open: boolean) => void = () => {};
-	export let isMobile = false;
-	export let getProxiedImageUrl: (url: string) => string = () => '';
+	interface Props {
+		store: CredentialSettingsStore;
+		open?: boolean;
+		onOpenChange?: (open: boolean) => void;
+		isMobile?: boolean;
+		getProxiedImageUrl?: (url: string) => string;
+	}
 
-	let showCookieHelp = false;
+	let {
+		store,
+		open = false,
+		onOpenChange = () => {},
+		isMobile = false,
+		getProxiedImageUrl = () => ''
+	}: Props = $props();
 
-	$: requiredComplete = Boolean(
-		store.sessdata && store.biliJct && store.buvid3 && store.dedeUserId
+	let showCookieHelp = $state(false);
+
+	const requiredComplete = $derived(
+		Boolean(store.sessdata && store.biliJct && store.buvid3 && store.dedeUserId)
 	);
 </script>
 
@@ -362,9 +372,9 @@
 				<div class="flex flex-col {isMobile ? 'px-4 py-4' : 'px-6 py-6'}">
 					<div class="mx-auto w-full max-w-md">
 						<QrLogin
-							onLoginSuccess={store.handleQrLoginSuccess}
-							onLoginError={store.handleQrLoginError}
-							onLogout={store.handleLogout}
+							onLoginSuccess={(userInfo) => store.handleQrLoginSuccess(userInfo)}
+							onLoginError={(error) => store.handleQrLoginError(error)}
+							onLogout={() => store.handleLogout()}
 						/>
 					</div>
 				</div>

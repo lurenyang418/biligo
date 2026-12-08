@@ -13,12 +13,16 @@
 	import type { DatabaseSettingsStore } from '$lib/stores/settings/database.svelte';
 	import { formatBytes } from '$lib/stores/settings/database.svelte';
 
-	export let store: DatabaseSettingsStore;
-	export let open = false;
-	export let onOpenChange: (open: boolean) => void = () => {};
-	export let isMobile = false;
+	interface Props {
+		store: DatabaseSettingsStore;
+		open?: boolean;
+		onOpenChange?: (open: boolean) => void;
+		isMobile?: boolean;
+	}
 
-	let importFileInput: HTMLInputElement | undefined = undefined;
+	let { store, open = false, onOpenChange = () => {}, isMobile = false }: Props = $props();
+
+	let importFileInput = $state<HTMLInputElement | undefined>(undefined);
 
 	function selectImportFile() {
 		importFileInput?.click();

@@ -14,10 +14,14 @@
 	type Option = { value: string; label: string };
 	type CodecMeta = { value: string; label: string; tag: string; tooltip: string };
 
-	export let store: MainConfigStore;
-	export let open = false;
-	export let onOpenChange: (open: boolean) => void = () => {};
-	export let isMobile = false;
+	interface Props {
+		store: MainConfigStore;
+		open?: boolean;
+		onOpenChange?: (open: boolean) => void;
+		isMobile?: boolean;
+	}
+
+	let { store, open = false, onOpenChange = () => {}, isMobile = false }: Props = $props();
 
 	const videoQualityOptions: Option[] = [
 		{ value: 'Quality8k', label: '8K 超高清' },
@@ -66,8 +70,8 @@
 		{ label: '体积优先', order: ['HEV', 'AV1', 'AVC'] }
 	];
 
-	let draggedIndex: number | null = null;
-	let dragOverIndex: number | null = null;
+	let draggedIndex = $state<number | null>(null);
+	let dragOverIndex = $state<number | null>(null);
 
 	function getCodecMeta(value: string): CodecMeta {
 		return (

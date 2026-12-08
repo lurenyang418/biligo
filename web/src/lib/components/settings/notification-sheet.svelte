@@ -16,12 +16,16 @@
 		WebhookFormat
 	} from '$lib/stores/settings/notification.svelte';
 
-	export let store: NotificationSettingsStore;
-	export let open = false;
-	export let onOpenChange: (open: boolean) => void = () => {};
-	export let isMobile = false;
+	interface Props {
+		store: NotificationSettingsStore;
+		open?: boolean;
+		onOpenChange?: (open: boolean) => void;
+		isMobile?: boolean;
+	}
 
-	let showGuide = false;
+	let { store, open = false, onOpenChange = () => {}, isMobile = false }: Props = $props();
+
+	let showGuide = $state(false);
 
 	const channelOptions = [
 		{ value: 'none', label: '无（关闭渠道）' },
