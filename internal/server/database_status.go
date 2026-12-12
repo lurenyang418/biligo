@@ -50,8 +50,6 @@ func (s *Server) databaseMaintenance(c *gin.Context) {
 		biliError(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, database.ErrCatalogReadOnly):
 		biliError(c, http.StatusServiceUnavailable, err.Error())
-	case errors.Is(err, database.ErrFileLogsUnavailable):
-		biliError(c, http.StatusNotImplemented, err.Error())
 	default:
 		s.logger.Error("database maintenance", "action", request.Action, "error", err)
 		biliError(c, http.StatusInternalServerError, "数据库维护失败")

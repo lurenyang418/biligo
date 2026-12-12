@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"strconv"
 	"time"
 
 	"biligo/internal/database"
@@ -14,72 +13,6 @@ import (
 )
 
 const intervalOverrideMessage = "扫描间隔由 BILIGO_FAVORITE_SCAN_INTERVAL 设置"
-
-func (s *Server) getSetting(c *gin.Context) {
-	item, err := s.db.Setting(c.Request.Context(), c.Param("param"))
-	if err != nil {
-		settingError(c, err)
-		return
-	}
-	biliOK(c, item)
-}
-
-func (s *Server) setSetting(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
-	var request struct {
-		Value json.RawMessage `json:"value"`
-	}
-	if err := c.ShouldBindJSON(&request); err != nil || len(request.Value) == 0 {
-		biliError(c, http.StatusBadRequest, "缺少有效的配置值")
-		return
-	}
-	key := c.Param("param")
-	if key == "interval" && s.cfg.ScanIntervalOverride {
-		biliError(c, http.StatusConflict, intervalOverrideMessage)
-		return
-	}
-	if _, err := s.db.SaveSettings(c.Request.Context(), map[string]json.RawMessage{key: request.Value}); err != nil {
-		settingError(c, err)
-		return
-	}
-	s.getSetting(c)
-}
-
-func (s *Server) setSettings(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
-	var request struct {
-		Items map[string]json.RawMessage `json:"items"`
-	}
-	if err := c.ShouldBindJSON(&request); err != nil || len(request.Items) == 0 {
-		biliError(c, http.StatusBadRequest, "缺少有效的配置项")
-		return
-	}
-	if _, changeInterval := request.Items["interval"]; changeInterval && s.cfg.ScanIntervalOverride {
-		biliError(c, http.StatusConflict, intervalOverrideMessage)
-		return
-	}
-	at, err := s.db.SaveSettings(c.Request.Context(), request.Items)
-	if err != nil {
-		settingError(c, err)
-		return
-	}
-	biliOK(c, gin.H{"success": true, "message": "配置批量更新成功", "reloaded_at": at})
-}
-
-func (s *Server) settingHistory(c *gin.Context) {
-	key := c.Query("key")
-	limit, err := strconv.Atoi(c.DefaultQuery("limit", "100"))
-	if err != nil || limit < 0 || len(key) > 100 {
-		biliError(c, http.StatusBadRequest, "无效的配置历史查询")
-		return
-	}
-	changes, err := s.db.SettingHistory(c.Request.Context(), key, min(limit, 500))
-	if err != nil {
-		settingError(c, err)
-		return
-	}
-	biliOK(c, gin.H{"changes": changes, "total": len(changes)})
-}
 
 func settingError(c *gin.Context, err error) {
 	switch {

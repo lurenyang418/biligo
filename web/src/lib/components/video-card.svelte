@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { Badge } from '$lib/components/ui/badge/index.js';
-	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card/index.js';
+	import { Card } from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
 	import type { ApiError, VideoInfo } from '$lib/types';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
-	import InfoIcon from '@lucide/svelte/icons/info';
 	import UserIcon from '@lucide/svelte/icons/user';
-	import { goto, resolve, type Pathname } from '$lib/router';
+	import { resolve, type Pathname } from '$lib/router';
 	import api from '$lib/api';
 	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
 	import { toast } from 'svelte-sonner';
@@ -86,13 +85,13 @@
 
 	function getOverallStatus(downloadStatus: number[]): {
 		text: string;
-		color: 'default' | 'secondary' | 'destructive' | 'outline';
+		badgeClass: string;
 		description: string;
 	} {
 		if (video.valid === false) {
 			return {
 				text: '无效',
-				color: 'outline',
+				badgeClass: 'bg-zinc-600/85 text-white border-transparent',
 				description: 'B站已返回视频失效状态，已下载的本地文件和封面会继续保留显示。'
 			};
 		}
@@ -102,15 +101,23 @@
 		const failed = downloadStatus.filter((status) => status !== 7 && status !== 0).length;
 
 		if (completed === total) {
-			return { text: '全部完成', color: 'default', description: '所有下载任务已完成。' };
+			return {
+				text: '已完成',
+				badgeClass: 'bg-emerald-600/90 text-white border-transparent',
+				description: '所有下载任务已完成。'
+			};
 		} else if (failed > 0) {
 			return {
-				text: '部分失败',
-				color: 'destructive',
+				text: '有失败',
+				badgeClass: 'bg-destructive/90 text-white border-transparent',
 				description: '有下载任务失败，可进入详情页查看或重置。'
 			};
 		} else {
-			return { text: '进行中', color: 'secondary', description: '仍有下载任务未完成。' };
+			return {
+				text: '进行中',
+				badgeClass: 'bg-primary/90 text-primary-foreground border-transparent',
+				description: '仍有下载任务未完成。'
+			};
 		}
 	}
 
@@ -180,9 +187,10 @@
 		}
 	}
 
-	function handleViewDetail() {
-		goto(detailHref ? resolve(detailHref as Pathname) : resolve(`/video/${video.id}`));
-	}
+	$: resolvedDetailHref = detailHref
+		? resolve(detailHref as Pathname)
+		: resolve(`/video/${video.id}`);
+	$: shouldShowProgress = showProgress && completed < total;
 
 	function handleSelectionChange(event: Event) {
 		if (onSelectionChange) {
@@ -197,8 +205,8 @@
 	$: showUserIcon = mode === 'default';
 	$: cardClasses =
 		mode === 'default'
-			? `group flex h-full min-w-0 flex-col transition-all hover:shadow-md ${selectionMode ? 'cursor-pointer' : ''} ${selected ? 'ring-2 ring-blue-500' : ''}`
-			: `transition-all hover:shadow-md ${selectionMode ? 'cursor-pointer' : ''} ${selected ? 'ring-2 ring-blue-500' : ''}`;
+			? `group flex h-full min-w-0 flex-col gap-0 py-0 transition-all hover:shadow-md hover:border-primary/30 ${selectionMode ? 'cursor-pointer' : ''} ${selected ? 'ring-2 ring-primary' : ''}`
+			: `gap-0 py-0 transition-all hover:shadow-md ${selectionMode ? 'cursor-pointer' : ''} ${selected ? 'ring-2 ring-primary' : ''}`;
 
 	// 从路径中提取番剧名称的通用函数
 	function extractBangumiName(path: string): string {
@@ -302,29 +310,33 @@
 	onclick={handleCardClick}
 	onkeydown={handleCardKeydown}
 >
-	<!-- 整个卡片的背景模糊图片 -->
+	<!-- 16:9 清晰封面图（点击直达详情） -->
 	{#if mode === 'default' && !coverFailed}
-		<div
-			class="absolute inset-0 scale-110 bg-cover bg-center opacity-20 blur-[2px]"
-			style="background-image: url('{getInitialCoverUrl(video)}')"
-		></div>
-	{/if}
+		<div class="bg-muted relative overflow-hidden">
+			{#if selectionMode}
+				<img
+					src={getInitialCoverUrl(video)}
+					alt={displayTitle}
+					class="aspect-video w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+					loading="lazy"
+					on:error={handleCoverImageError}
+				/>
+			{:else}
+				<a href={resolvedDetailHref} class="block overflow-hidden">
+					<img
+						src={getInitialCoverUrl(video)}
+						alt={displayTitle}
+						class="aspect-video w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+						loading="lazy"
+						on:error={handleCoverImageError}
+					/>
+				</a>
+			{/if}
 
-	<!-- 封面图片 -->
-	{#if mode === 'default' && !coverFailed}
-		<div class="relative z-10 overflow-hidden rounded-t-lg">
-			<!-- 前景清晰图片 -->
-			<img
-				src={getInitialCoverUrl(video)}
-				alt={displayTitle}
-				class="aspect-[4/3] w-full object-cover transition-transform duration-200 group-hover:scale-105"
-				loading="lazy"
-				on:error={handleCoverImageError}
-			/>
-			<!-- 类型标识和选择框统一排列在封面左上角 -->
+			<!-- 左上角：多选框 / 充电 / 跳过标记 -->
 			{#if selectionMode || video.is_charge_video || video.skip_reason}
 				<div
-					class="absolute top-2 left-2 z-20 flex max-w-[calc(100%-88px)] flex-wrap items-center gap-1.5"
+					class="absolute top-2 left-2 z-20 flex max-w-[calc(100%-80px)] flex-wrap items-center gap-1.5"
 				>
 					{#if selectionMode}
 						<input
@@ -332,35 +344,34 @@
 							checked={selected}
 							on:change={handleSelectionChange}
 							on:click|stopPropagation
-							class="h-5 w-5 rounded border-2 border-white bg-white/80 text-blue-600 shadow-lg backdrop-blur-sm focus:ring-2 focus:ring-blue-500 focus:ring-offset-0"
+							class="h-4.5 w-4.5 rounded border-2 border-white bg-white/85 shadow focus:ring-2 focus:ring-offset-0"
 						/>
 					{/if}
 					{#if video.is_charge_video}
 						<Badge
-							class="bg-amber-500 text-xs text-white shadow-md hover:bg-amber-500"
+							class="h-5 bg-amber-500/95 px-1.5 text-[11px] text-white shadow-sm hover:bg-amber-500"
 							title="充电专属视频，播放前需先为 UP 主充电"
 						>
-							充电视频
+							充电
 						</Badge>
 					{/if}
 					{#if video.skip_reason}
 						<Badge
-							class="border border-yellow-500/60 bg-yellow-200 text-xs text-yellow-950 shadow-md hover:bg-yellow-200"
+							class="h-5 border border-amber-400/60 bg-amber-100/95 px-1.5 text-[11px] text-amber-950 shadow-sm"
 							title={video.skip_reason}
 						>
-							未达到最低下载标准
+							已跳过
 						</Badge>
 					{/if}
 				</div>
 			{/if}
 
-			<!-- 状态徽章覆盖在封面上 -->
+			<!-- 右上角：语义化状态徽章 -->
 			<div class="absolute top-2 right-2 z-20">
 				<Tooltip.Root>
 					<Tooltip.Trigger>
 						<Badge
-							variant={overallStatus.color}
-							class="cursor-help text-xs shadow-md"
+							class="h-5 cursor-help px-1.5 text-[11px] shadow-sm backdrop-blur-xs {overallStatus.badgeClass}"
 							title={overallStatus.description}
 						>
 							{overallStatus.text}
@@ -374,119 +385,90 @@
 		</div>
 	{/if}
 
-	<CardHeader class="{mode === 'default' ? 'flex-shrink-0 pb-3' : 'pb-3'} relative z-10">
-		<div class="flex min-w-0 items-start justify-between gap-2">
-			<!-- 选择模式复选框（无封面时显示） -->
-			{#if selectionMode && (coverFailed || mode !== 'default')}
-				<input
-					type="checkbox"
-					checked={selected}
-					on:change={handleSelectionChange}
-					on:click|stopPropagation
-					class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0"
-				/>
-			{/if}
-			{#if (coverFailed || mode !== 'default') && video.is_charge_video}
-				<Badge
-					class="mt-0.5 shrink-0 bg-amber-500 text-xs text-white hover:bg-amber-500"
-					title="充电专属视频，播放前需先为 UP 主充电"
-				>
-					充电视频
-				</Badge>
-			{/if}
-			{#if (coverFailed || mode !== 'default') && video.skip_reason}
-				<Badge
-					class="mt-0.5 shrink-0 border border-yellow-500/60 bg-yellow-200 text-xs text-yellow-950 hover:bg-yellow-200"
-					title={video.skip_reason}
-				>
-					未达到最低下载标准
-				</Badge>
-			{/if}
-			<CardTitle
-				class="line-clamp-2 min-w-0 flex-1 cursor-default text-sm leading-tight"
-				title={displayTitle}
-			>
-				{#if getBangumiName(video)}
-					<!-- 两行显示：番剧名 + 集数信息 -->
-					<div class="space-y-1">
-						<div class="text-primary line-clamp-1 leading-tight font-medium">
+	<!-- 卡片正文区 -->
+	<div class="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3">
+		<div class="space-y-1.5">
+			<div class="flex min-w-0 items-start justify-between gap-2">
+				{#if selectionMode && (coverFailed || mode !== 'default')}
+					<input
+						type="checkbox"
+						checked={selected}
+						on:change={handleSelectionChange}
+						on:click|stopPropagation
+						class="mt-0.5 h-4 w-4 shrink-0 rounded"
+					/>
+				{/if}
+
+				<div class="min-w-0 flex-1" title={displayTitle}>
+					{#if mode === 'default' && !selectionMode}
+						<a href={resolvedDetailHref} class="block">
+							{#if getBangumiName(video)}
+								<div
+									class="text-foreground group-hover:text-primary line-clamp-1 text-sm leading-snug font-medium transition-colors"
+								>
+									{getBangumiName(video)}
+								</div>
+								<div class="text-muted-foreground mt-0.5 line-clamp-1 text-xs">
+									{getEpisodeInfo(video)}
+								</div>
+							{:else}
+								<div
+									class="text-foreground group-hover:text-primary line-clamp-2 text-sm leading-snug font-medium transition-colors"
+								>
+									{displayTitle}
+								</div>
+							{/if}
+						</a>
+					{:else if getBangumiName(video)}
+						<div class="text-foreground line-clamp-1 text-sm leading-snug font-medium">
 							{getBangumiName(video)}
 						</div>
-						<div class="text-muted-foreground line-clamp-1 text-xs leading-tight">
+						<div class="text-muted-foreground mt-0.5 line-clamp-1 text-xs">
 							{getEpisodeInfo(video)}
 						</div>
-					</div>
-				{:else}
-					<!-- 单行显示：原始标题 -->
-					<div class="text-primary line-clamp-2 leading-tight font-medium">{displayTitle}</div>
+					{:else}
+						<div class="text-foreground line-clamp-2 text-sm leading-snug font-medium">
+							{displayTitle}
+						</div>
+					{/if}
+				</div>
+
+				{#if coverFailed || mode !== 'default'}
+					<Badge class="h-5 shrink-0 px-1.5 text-[11px] {overallStatus.badgeClass}">
+						{overallStatus.text}
+					</Badge>
 				{/if}
-			</CardTitle>
-			{#if coverFailed || mode !== 'default'}
-				<Tooltip.Root>
-					<Tooltip.Trigger>
-						<Badge
-							variant={overallStatus.color}
-							class="cursor-help text-xs"
-							title={overallStatus.description}
+			</div>
+
+			{#if customMetaBadges.length > 0}
+				<div class="flex flex-wrap gap-1.5">
+					{#each customMetaBadges as badge (`${badge.label}-${badge.value}`)}
+						<div
+							class="bg-muted/70 flex max-w-full min-w-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px]"
+							title={badge.title ?? `${badge.label}：${badge.value}`}
 						>
-							{overallStatus.text}
-						</Badge>
-					</Tooltip.Trigger>
-					<Tooltip.Content>
-						<p>{overallStatus.description}</p>
-					</Tooltip.Content>
-				</Tooltip.Root>
+							<span class="text-muted-foreground shrink-0">{badge.label}</span>
+							<span class="text-foreground min-w-0 truncate font-medium">{badge.value}</span>
+						</div>
+					{/each}
+				</div>
 			{/if}
 		</div>
-		{#if displaySubtitle}
-			<div class="text-muted-foreground flex min-w-0 items-center gap-1 text-sm">
-				{#if showUserIcon}
-					<UserIcon class="h-3 w-3 shrink-0" />
-				{/if}
-				<span class="min-w-0 cursor-default truncate" title={displaySubtitle}>
-					{displaySubtitle}
-				</span>
-			</div>
-		{/if}
-		{#if customMetaBadges.length > 0}
-			<div class="flex flex-wrap gap-2">
-				{#each customMetaBadges as badge (`${badge.label}-${badge.value}`)}
-					<div
-						class="bg-muted/70 flex max-w-full min-w-0 items-center gap-1 rounded-md border px-2 py-1 text-xs"
-						title={badge.title ?? `${badge.label}：${badge.value}`}
-					>
-						<span class="text-muted-foreground shrink-0">{badge.label}</span>
-						<span class="text-foreground min-w-0 truncate font-medium">{badge.value}</span>
-					</div>
-				{/each}
-			</div>
-		{/if}
-	</CardHeader>
-	<CardContent
-		class="{mode === 'default'
-			? 'flex min-w-0 flex-1 flex-col justify-end pt-0'
-			: 'pt-0'} relative z-10"
-	>
-		<div class="space-y-3">
-			<!-- 进度条区域 -->
-			{#if showProgress}
-				<div class="space-y-2">
-					<div
-						class="text-muted-foreground flex justify-between {mode === 'default'
-							? 'text-xs'
-							: 'text-xs'}"
-					>
-						<span class="truncate">下载进度</span>
-						<span class="shrink-0">{completed}/{total}</span>
-					</div>
 
-					<!-- 进度条 -->
+		<div class="space-y-2">
+			<!-- 仅在未完成 / 有失败时展示分项进度条 -->
+			{#if shouldShowProgress}
+				<div class="space-y-1">
+					<div class="text-muted-foreground flex justify-between text-[11px] tabular-nums">
+						<span>下载进度</span>
+						<span>{completed}/{total}</span>
+					</div>
 					<div class="flex w-full {gap}">
 						{#each video.download_status as status, index (index)}
 							<Tooltip.Root>
 								<Tooltip.Trigger class="flex-1">
 									<div
-										class="{progressHeight} w-full cursor-help rounded-sm transition-all {getSegmentColor(
+										class="{progressHeight} w-full cursor-help rounded-full transition-all {getSegmentColor(
 											status
 										)}"
 									></div>
@@ -500,34 +482,36 @@
 				</div>
 			{/if}
 
-			<!-- 操作按钮 -->
-			{#if showActions && (mode === 'default' || mode === 'detail')}
-				<div class="flex min-w-0 gap-1.5">
-					{#if mode === 'default'}
-						<Button
-							size="sm"
-							variant="outline"
-							class="min-w-0 flex-1 cursor-pointer px-2 text-xs"
-							onclick={handleViewDetail}
-						>
-							<InfoIcon class="mr-1 h-3 w-3 shrink-0" />
-							<span class="truncate">详情</span>
-						</Button>
-					{/if}
+			<!-- 底栏：UP 主 + 重置图标按钮 -->
+			<div class="flex items-center justify-between gap-2">
+				{#if displaySubtitle}
+					<div class="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
+						{#if showUserIcon}
+							<UserIcon class="h-3 w-3 shrink-0 opacity-75" />
+						{/if}
+						<span class="min-w-0 truncate" title={displaySubtitle}>
+							{displaySubtitle}
+						</span>
+					</div>
+				{:else}
+					<span></span>
+				{/if}
+
+				{#if showActions && (mode === 'default' || mode === 'detail')}
 					<Button
-						size="sm"
-						variant="outline"
-						class="{mode === 'detail' ? 'w-full' : 'shrink-0'} cursor-pointer px-2"
+						size="icon"
+						variant="ghost"
+						class="text-muted-foreground hover:text-foreground h-7 w-7 shrink-0 cursor-pointer"
 						onclick={() => (resetDialogOpen = true)}
-						title="打开重置对话框，可选择只重置失败任务或强制重置全部任务"
+						title="重置下载状态"
+						aria-label="重置下载状态"
 					>
-						<RotateCcwIcon class="mr-1 h-3 w-3" />
-						{mode === 'detail' ? '重置' : ''}
+						<RotateCcwIcon class="h-3.5 w-3.5" />
 					</Button>
-				</div>
-			{/if}
+				{/if}
+			</div>
 		</div>
-	</CardContent>
+	</div>
 </Card>
 
 <!-- 重置确认对话框 -->

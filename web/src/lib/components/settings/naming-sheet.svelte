@@ -10,6 +10,8 @@
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import SaveIcon from '@lucide/svelte/icons/save';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import type { SettingsNamingStore } from '$lib/stores/settings/naming.svelte';
 
@@ -82,10 +84,40 @@
 	{open}
 	{onOpenChange}
 	title="文件命名设置"
-	description="配置视频、分页、番剧与合集的目录与文件名模板"
 	titleTooltip="调整视频、分页、番剧等文件命名规则，以及目录结构和媒体库兼容方式。"
 	{isMobile}
 >
+	<svelte:fragment slot="header-actions">
+		{#if hasValidationError}
+			<span class="text-xs text-red-500">请先修复模板错误</span>
+		{/if}
+		<Button
+			type="button"
+			size="icon"
+			variant={showHelp ? 'secondary' : 'outline'}
+			class="h-8 w-8 cursor-pointer"
+			title={showHelp ? '收起变量速查' : '变量速查'}
+			aria-label={showHelp ? '收起变量速查' : '变量速查'}
+			onclick={() => (showHelp = !showHelp)}
+		>
+			<BookOpenIcon class="h-4 w-4" />
+		</Button>
+		<Button
+			type="button"
+			size="icon"
+			disabled={saving || hasValidationError}
+			title={saving ? '保存中...' : '保存设置'}
+			aria-label={saving ? '保存中...' : '保存设置'}
+			class="h-8 w-8 cursor-pointer"
+			onclick={() => onSave()}
+		>
+			{#if saving}
+				<LoaderCircleIcon class="h-4 w-4 animate-spin" />
+			{:else}
+				<SaveIcon class="h-4 w-4" />
+			{/if}
+		</Button>
+	</svelte:fragment>
 	<form
 		onsubmit={(e) => {
 			e.preventDefault();
@@ -93,22 +125,12 @@
 		}}
 		class="flex flex-col"
 	>
-		<div class="space-y-4 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
+		<div class="space-y-5 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
 			<!-- 1. 命名模板 -->
-			<section class="space-y-2.5">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<h3 class="text-sm font-medium" data-glossary-ignore="true">命名模板</h3>
-					<Button
-						type="button"
-						size="sm"
-						variant={showHelp ? 'secondary' : 'outline'}
-						class="h-7 cursor-pointer px-2.5 text-xs"
-						onclick={() => (showHelp = !showHelp)}
-					>
-						<BookOpenIcon class="mr-1.5 h-3.5 w-3.5" />
-						{showHelp ? '收起变量速查' : '变量速查'}
-					</Button>
-				</div>
+			<section class="space-y-3">
+				<h3 class="text-muted-foreground text-xs font-medium" data-glossary-ignore="true">
+					命名模板
+				</h3>
 
 				{#if showHelp}
 					<div class="bg-muted/25 rounded-xl border p-3.5 text-xs">
@@ -178,7 +200,7 @@
 					</div>
 				{/if}
 
-				<div class="bg-muted/20 grid grid-cols-1 gap-3 rounded-xl border p-3.5 md:grid-cols-2">
+				<div class="grid grid-cols-1 gap-3 md:grid-cols-2">
 					<div class="space-y-1">
 						<Label
 							for="video-name"
@@ -335,40 +357,40 @@
 						/>
 					</div>
 
-					<div
-						class="space-y-1 transition-opacity md:col-span-2 {store.collectionFolderMode ===
-						'separate'
-							? 'opacity-55'
-							: ''}"
-					>
-						<Label
-							for="collection-unified-name"
-							class="text-muted-foreground text-xs"
-							title="仅在合集/投稿目录模式为「统一模式」或「投稿源同 UP 分季」时生效，不允许使用路径分隔符"
-							data-glossary-ignore="true"
-						>
-							合集统一文件名
-						</Label>
-						<Input
-							id="collection-unified-name"
-							class="h-9 font-mono text-xs {store.collectionUnifiedNameValid
-								? ''
-								: 'border-red-500 focus:border-red-500'}"
-							bind:value={store.collectionUnifiedName}
-							placeholder={`S01E{{episode_pad}}{{#if is_multi_page}}P{{pid_pad}}{{/if}} - {{title}}`}
-						/>
-						{#if store.collectionUnifiedNameError}
-							<p class="text-xs text-red-500">{store.collectionUnifiedNameError}</p>
-						{/if}
-					</div>
+					{#if store.collectionFolderMode !== 'separate'}
+						<div class="space-y-1 md:col-span-2">
+							<Label
+								for="collection-unified-name"
+								class="text-muted-foreground text-xs"
+								title="仅在合集/投稿目录模式为「统一模式」或「投稿源同 UP 分季」时生效，不允许使用路径分隔符"
+								data-glossary-ignore="true"
+							>
+								合集统一文件名
+							</Label>
+							<Input
+								id="collection-unified-name"
+								class="h-9 font-mono text-xs {store.collectionUnifiedNameValid
+									? ''
+									: 'border-red-500 focus:border-red-500'}"
+								bind:value={store.collectionUnifiedName}
+								placeholder={`S01E{{episode_pad}}{{#if is_multi_page}}P{{pid_pad}}{{/if}} - {{title}}`}
+							/>
+							{#if store.collectionUnifiedNameError}
+								<p class="text-xs text-red-500">{store.collectionUnifiedNameError}</p>
+							{/if}
+						</div>
+					{/if}
 				</div>
 			</section>
 
 			<!-- 2. 实时命名预览 -->
-			<section class="bg-muted/20 rounded-xl border p-3.5">
-				<div class="mb-2.5 flex items-center justify-between gap-2">
-					<div class="flex items-center gap-1.5 text-xs font-medium" data-glossary-ignore="true">
-						<EyeIcon class="text-muted-foreground h-3.5 w-3.5" />
+			<section class="space-y-2.5 border-t pt-4">
+				<div class="flex items-center justify-between gap-2">
+					<div
+						class="text-muted-foreground flex items-center gap-1.5 text-xs font-medium"
+						data-glossary-ignore="true"
+					>
+						<EyeIcon class="h-3.5 w-3.5" />
 						<span>命名预览</span>
 					</div>
 					{#if store.previewLoading}
@@ -378,14 +400,14 @@
 
 				{#if store.previewError}
 					<div
-						class="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300"
+						class="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300"
 					>
 						{store.previewError}
 					</div>
 				{:else if store.preview}
 					{#if store.preview.warnings.length > 0}
 						<div
-							class="mb-2.5 space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+							class="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
 						>
 							{#each store.preview.warnings as warning (warning)}
 								<p>{warning}</p>
@@ -393,22 +415,22 @@
 						</div>
 					{/if}
 
-					<div class="bg-card divide-y overflow-hidden rounded-lg border">
+					<div class="bg-muted/20 divide-y overflow-hidden rounded-xl border">
 						{#each store.preview.items as item (item.key)}
 							{#each item.files as file (`${item.key}-${file.path}`)}
 								<div
-									class="grid grid-cols-1 gap-1.5 px-3 py-1.5 {item.active
+									class="grid grid-cols-1 gap-1 px-3.5 py-2 {item.active
 										? ''
-										: 'opacity-60'} {isMobile
+										: 'opacity-55'} {isMobile
 										? ''
-										: 'md:grid-cols-[7.5rem_minmax(0,1fr)] md:items-center md:gap-2'}"
+										: 'md:grid-cols-[10rem_minmax(0,1fr)] md:items-center md:gap-3'}"
 								>
 									<div class="flex min-w-0 items-center gap-1.5">
 										<span class="truncate text-xs font-medium" data-glossary-ignore="true">
 											{item.title}
 										</span>
 										{#if !item.active}
-											<Badge variant="outline" class="h-4 px-1 text-[10px]">未生效</Badge>
+											<Badge variant="outline" class="h-4 shrink-0 px-1 text-[10px]">未生效</Badge>
 										{/if}
 									</div>
 									<code
@@ -422,24 +444,27 @@
 						{/each}
 					</div>
 				{:else}
-					<div class="text-muted-foreground rounded-md border border-dashed px-3 py-2 text-xs">
+					<div class="text-muted-foreground rounded-lg border border-dashed px-3 py-2 text-xs">
 						打开文件命名设置后会自动生成预览。
 					</div>
 				{/if}
 			</section>
 
 			<!-- 3. 媒体库 Season 结构 & NFO 元数据 -->
-			<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+			<div class="grid grid-cols-1 gap-4 border-t pt-4 lg:grid-cols-2">
 				<!-- 左卡：Season 目录结构 -->
-				<section class="bg-muted/20 space-y-2.5 rounded-xl border p-3.5">
-					<div class="flex items-center gap-1.5 text-xs font-medium" data-glossary-ignore="true">
-						<FolderTreeIcon class="text-muted-foreground h-3.5 w-3.5" />
+				<section class="space-y-2.5">
+					<div
+						class="text-muted-foreground flex items-center gap-1.5 text-xs font-medium"
+						data-glossary-ignore="true"
+					>
+						<FolderTreeIcon class="h-3.5 w-3.5" />
 						<span>媒体库 Season 目录结构</span>
 					</div>
-					<div class="bg-card divide-y overflow-hidden rounded-lg border">
+					<div class="bg-muted/20 divide-y overflow-hidden rounded-xl border">
 						<label
 							for="multi-page-season"
-							class="hover:bg-muted/30 flex cursor-pointer items-center justify-between gap-3 px-3 py-2 transition-colors"
+							class="hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 transition-colors"
 							title="启用后多 P 视频按「视频名/Season 01/分 P 文件」存放，便于 Emby/Jellyfin 识别为剧集"
 							data-glossary-ignore="true"
 						>
@@ -449,7 +474,7 @@
 
 						<label
 							for="collection-season"
-							class="hover:bg-muted/30 flex cursor-pointer items-center justify-between gap-3 px-3 py-2 transition-colors"
+							class="hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 transition-colors"
 							title="启用后合集按「Season 01」子目录组织，与多 P 视频保持一致的媒体库结构"
 							data-glossary-ignore="true"
 						>
@@ -459,7 +484,7 @@
 
 						<label
 							for="bangumi-season"
-							class="hover:bg-muted/30 flex cursor-pointer items-center justify-between gap-3 px-3 py-2 transition-colors"
+							class="hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 transition-colors"
 							title="启用后多季番剧自动合并至统一系列根目录，下分 Season 01 / Season 02 存放"
 							data-glossary-ignore="true"
 						>
@@ -470,10 +495,13 @@
 				</section>
 
 				<!-- 右卡：NFO 元数据 -->
-				<section class="bg-muted/20 flex flex-col justify-between gap-2.5 rounded-xl border p-3.5">
+				<section class="flex flex-col justify-between gap-3">
 					<div class="space-y-2.5">
-						<div class="flex items-center gap-1.5 text-xs font-medium" data-glossary-ignore="true">
-							<FileTextIcon class="text-muted-foreground h-3.5 w-3.5" />
+						<div
+							class="text-muted-foreground flex items-center gap-1.5 text-xs font-medium"
+							data-glossary-ignore="true"
+						>
+							<FileTextIcon class="h-3.5 w-3.5" />
 							<span>NFO 元数据</span>
 						</div>
 
@@ -498,7 +526,7 @@
 
 					<label
 						for="nfo-include-genre"
-						class="bg-card hover:bg-muted/30 flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-colors"
+						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors"
 						title="关闭后新生成的 NFO 不再写入 <genre> 标签（不影响已有 NFO 文件）"
 						data-glossary-ignore="true"
 					>
@@ -509,23 +537,6 @@
 					</label>
 				</section>
 			</div>
-		</div>
-
-		<div
-			class="bg-muted/20 flex flex-col items-end gap-1.5 border-t {isMobile
-				? 'px-4 py-3'
-				: 'px-6 py-3.5'}"
-		>
-			<Button
-				type="submit"
-				disabled={saving || hasValidationError}
-				class="cursor-pointer {isMobile ? 'w-full' : 'min-w-[120px]'}"
-			>
-				{saving ? '保存中...' : '保存设置'}
-			</Button>
-			{#if hasValidationError}
-				<p class="text-xs text-red-500">请修复模板路径错误后再保存</p>
-			{/if}
 		</div>
 	</form>
 </ResponsiveSheet>

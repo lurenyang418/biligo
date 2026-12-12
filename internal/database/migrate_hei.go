@@ -108,13 +108,11 @@ func MigrateHEICopy(ctx context.Context, source, backup, output string) (HEIMigr
 		return result, err
 	}
 	expectedCounts := maps.Clone(result.Backup.Counts)
-	expectedCounts["biligo_page_chapters"] = 0
 	expectedCounts["biligo_page_play_stream_cache"] = 0
 	expectedCounts["biligo_scan_notification_members"] = 0
 	expectedCounts["biligo_scan_notification_videos"] = 0
 	expectedCounts["biligo_source_scan_state"] = 0
 	expectedCounts["biligo_submission_seasons"] = 0
-	expectedCounts["biligo_group_chapter_plan"] = 0
 	if !maps.Equal(expectedCounts, result.Migrated.Counts) || !maps.Equal(result.Backup.TaskStates, result.Migrated.TaskStates) ||
 		result.Backup.LegacyVersion != result.Migrated.LegacyVersion || result.Backup.LegacyMigrationCount != result.Migrated.LegacyMigrationCount {
 		return result, errors.New("migration changed existing table counts, task states or history")

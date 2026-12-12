@@ -104,8 +104,6 @@ type Media struct {
 	CollectionTitle, CollectionCover, SeriesID               string
 	MultiPage, Collection, Bangumi, Flat                     bool
 	EpisodeVariant                                           bool
-	Chapter                                                  bool
-	CollectionAggregate                                      bool
 	CollectionMID                                            int64
 	SubmissionGroup                                          bool
 	SubmissionMID                                            int64
@@ -129,7 +127,7 @@ func (s Settings) Resolve(root string, m Media, ext string) (string, error) {
 func (s Settings) ResolveLayout(root string, m Media, ext string) (Layout, error) {
 	var result Layout
 	submissionGroup := m.SubmissionGroup && s.SubmissionSeasonal()
-	aggregate := m.CollectionAggregate || submissionGroup
+	aggregate := submissionGroup
 	if submissionGroup {
 		m.Season, m.Episode = m.SubmissionSeason, m.SubmissionEpisode
 		m.Author, m.CollectionMID = m.SubmissionAuthor, m.SubmissionMID
@@ -211,9 +209,6 @@ func (s Settings) ResolveLayout(root string, m Media, ext string) (Layout, error
 	case aggregate:
 		templateName = "collection_unified_name"
 		name = fmt.Sprintf("S%02dE%02d - %s", season, episode, m.Title)
-		if m.Chapter && m.PageTitle != "" && m.PageTitle != m.Title {
-			name += " - " + m.PageTitle
-		}
 		name = strings.TrimRight(clipBytes(safeComponent(name), 180), ". ")
 		fields["upper_mid"] = m.CollectionMID
 		if !m.Flat {
@@ -283,7 +278,7 @@ func (s Settings) SubmissionSeasonal() bool {
 }
 
 func (s Settings) ChapterSeason(m Media) bool {
-	return !m.Flat && !m.Bangumi && !m.CollectionAggregate && !(m.Collection && s.CollectionUnified()) &&
+	return !m.Flat && !m.Bangumi && !(m.Collection && s.CollectionUnified()) &&
 		s.enabled("multi_page_use_season_structure")
 }
 

@@ -7,8 +7,14 @@
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
 	import QrLogin from '$lib/components/qr-login.svelte';
 	import BookOpenIcon from '@lucide/svelte/icons/book-open';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import CopyIcon from '@lucide/svelte/icons/copy';
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import SaveIcon from '@lucide/svelte/icons/save';
+	import { toast } from 'svelte-sonner';
 	import type { CredentialSettingsStore } from '$lib/stores/settings/credential.svelte';
 
 	interface Props {
@@ -27,11 +33,42 @@
 		getProxiedImageUrl = () => ''
 	}: Props = $props();
 
+	let activeTab = $state('qr');
 	let showCookieHelp = $state(false);
+	let uidOpen = $state(false);
+	let uidCloseTimer: ReturnType<typeof setTimeout> | undefined;
+	let copiedUid = $state(false);
+	let copiedUidTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const requiredComplete = $derived(
 		Boolean(store.sessdata && store.biliJct && store.buvid3 && store.dedeUserId)
 	);
+
+	function openUidPopover() {
+		if (uidCloseTimer) clearTimeout(uidCloseTimer);
+		uidOpen = true;
+	}
+
+	function scheduleCloseUidPopover() {
+		if (uidCloseTimer) clearTimeout(uidCloseTimer);
+		uidCloseTimer = setTimeout(() => {
+			uidOpen = false;
+		}, 160);
+	}
+
+	async function copyUid(uid: string | number) {
+		try {
+			await navigator.clipboard.writeText(String(uid));
+			copiedUid = true;
+			if (copiedUidTimer) clearTimeout(copiedUidTimer);
+			copiedUidTimer = setTimeout(() => {
+				copiedUid = false;
+			}, 1800);
+			toast.success('已复制 UID');
+		} catch {
+			toast.error('复制失败');
+		}
+	}
 </script>
 
 <!-- 账号凭证设置面板 -->
@@ -39,50 +76,97 @@
 	{open}
 	{onOpenChange}
 	title="B站凭证"
-	description="扫码登录或手动维护 Cookie 凭证"
 	titleTooltip="填写登录凭证，影响会员画质、互动内容和受限接口访问。"
 	{isMobile}
 >
-	<div slot="header" class="flex flex-wrap items-center justify-between gap-3">
-		<div>
-			<div class="text-foreground text-base font-semibold">B站凭证</div>
-			<div class="text-muted-foreground text-sm" data-glossary-ignore="true">
-				扫码登录或手动维护 Cookie 凭证
-			</div>
-		</div>
-		{#if store.currentUser}
-			<div class="bg-muted/30 flex items-center gap-2.5 rounded-lg border px-3 py-1.5">
-				<div class="bg-muted relative h-8 w-8 shrink-0 overflow-hidden rounded-full">
-					{#if store.currentUser.avatar_url}
-						<img
-							src={getProxiedImageUrl(store.currentUser.avatar_url)}
-							alt={store.currentUser.username}
-							class="h-full w-full object-cover"
-							loading="lazy"
-						/>
-					{:else}
-						<div class="flex h-full w-full items-center justify-center text-xs font-semibold">
-							{store.currentUser.username.slice(0, 2).toUpperCase()}
+	<div slot="header" class="flex flex-wrap items-center justify-between gap-2">
+		<div class="text-foreground text-base font-semibold">B站凭证</div>
+		<div class="flex items-center gap-2">
+			{#if store.currentUser}
+				<div
+					class="relative"
+					role="group"
+					onmouseenter={openUidPopover}
+					onmouseleave={scheduleCloseUidPopover}
+					onfocusin={openUidPopover}
+					onfocusout={scheduleCloseUidPopover}
+				>
+					<div
+						class="bg-muted/30 hover:bg-muted/50 flex cursor-default items-center gap-2 rounded-lg border px-2.5 py-1 transition-colors"
+					>
+						<div class="bg-muted relative h-6 w-6 shrink-0 overflow-hidden rounded-full">
+							{#if store.currentUser.avatar_url}
+								<img
+									src={getProxiedImageUrl(store.currentUser.avatar_url)}
+									alt={store.currentUser.username}
+									class="h-full w-full object-cover"
+									loading="lazy"
+								/>
+							{:else}
+								<div
+									class="flex h-full w-full items-center justify-center text-[10px] font-semibold"
+								>
+									{store.currentUser.username.slice(0, 2).toUpperCase()}
+								</div>
+							{/if}
+						</div>
+						<span class="max-w-36 truncate text-xs font-medium">{store.currentUser.username}</span>
+						<Badge variant="default" class="h-4.5 bg-green-600 px-1.5 text-[10px] text-white"
+							>已登录</Badge
+						>
+					</div>
+
+					{#if uidOpen}
+						<div class="absolute top-full right-0 z-40 pt-1.5">
+							<div
+								class="bg-popover text-popover-foreground flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs whitespace-nowrap shadow-lg"
+							>
+								<span class="text-muted-foreground font-mono select-all"
+									>UID {store.currentUser.user_id}</span
+								>
+								<button
+									type="button"
+									class="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded transition-colors"
+									title="复制 UID"
+									onclick={() => copyUid(store.currentUser!.user_id)}
+								>
+									{#if copiedUid}
+										<CheckIcon class="h-3 w-3 text-green-500" />
+									{:else}
+										<CopyIcon class="h-3 w-3" />
+									{/if}
+								</button>
+							</div>
 						</div>
 					{/if}
 				</div>
-				<div class="min-w-0">
-					<div class="truncate text-xs font-medium">{store.currentUser.username}</div>
-					<div class="text-muted-foreground font-mono text-[11px]">
-						UID {store.currentUser.user_id}
-					</div>
-				</div>
-				<Badge variant="default" class="h-5 bg-green-600 px-2 text-[11px] text-white">已登录</Badge>
-			</div>
-		{/if}
+			{/if}
+			{#if activeTab === 'manual'}
+				<Button
+					type="button"
+					size="icon"
+					disabled={store.saving}
+					title={store.saving ? '保存中...' : '保存凭证'}
+					aria-label={store.saving ? '保存中...' : '保存凭证'}
+					class="h-8 w-8 cursor-pointer"
+					onclick={() => store.save()}
+				>
+					{#if store.saving}
+						<LoaderCircleIcon class="h-4 w-4 animate-spin" />
+					{:else}
+						<SaveIcon class="h-4 w-4" />
+					{/if}
+				</Button>
+			{/if}
+		</div>
 	</div>
 
 	<div class="flex flex-col">
-		<Tabs.Root value="manual" class="flex flex-col">
+		<Tabs.Root bind:value={activeTab} class="flex flex-col">
 			<div class="{isMobile ? 'px-4' : 'px-6'} pt-4">
 				<Tabs.List class="grid w-full max-w-xs grid-cols-2">
-					<Tabs.Trigger value="manual">手动输入</Tabs.Trigger>
 					<Tabs.Trigger value="qr">扫码登录</Tabs.Trigger>
+					<Tabs.Trigger value="manual">手动输入</Tabs.Trigger>
 				</Tabs.List>
 			</div>
 
@@ -110,13 +194,14 @@
 								</div>
 								<Button
 									type="button"
-									size="sm"
+									size="icon"
 									variant={showCookieHelp ? 'secondary' : 'outline'}
-									class="h-7 cursor-pointer px-2.5 text-xs"
+									class="h-7 w-7 cursor-pointer"
+									title={showCookieHelp ? '收起获取步骤' : '获取方式'}
+									aria-label={showCookieHelp ? '收起获取步骤' : '获取方式'}
 									onclick={() => (showCookieHelp = !showCookieHelp)}
 								>
-									<BookOpenIcon class="mr-1.5 h-3.5 w-3.5" />
-									{showCookieHelp ? '收起获取步骤' : '获取方式'}
+									<BookOpenIcon class="h-3.5 w-3.5" />
 								</Button>
 							</div>
 
@@ -257,32 +342,34 @@
 						<section class="bg-muted/20 space-y-3 rounded-xl border p-4">
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<span class="text-sm font-medium" data-glossary-ignore="true">自动刷新诊断</span>
-								<div class="flex items-center gap-2">
+								<div class="flex items-center gap-1.5">
 									<Button
 										type="button"
 										variant="outline"
-										size="sm"
-										class="h-7 cursor-pointer px-2.5 text-xs"
+										size="icon"
+										class="h-7 w-7 cursor-pointer"
+										title={store.refreshTesting ? '测试中...' : '测试刷新'}
+										aria-label="测试刷新"
 										onclick={() => store.testRefresh(false)}
 										disabled={store.refreshTesting || store.refreshForceTesting}
 									>
 										<RefreshCwIcon
-											class="mr-1.5 h-3.5 w-3.5 {store.refreshTesting ? 'animate-spin' : ''}"
+											class="h-3.5 w-3.5 {store.refreshTesting ? 'animate-spin' : ''}"
 										/>
-										{store.refreshTesting ? '测试中...' : '测试刷新'}
 									</Button>
 									<Button
 										type="button"
 										variant="outline"
-										size="sm"
-										class="h-7 cursor-pointer border-amber-500/50 px-2.5 text-xs text-amber-600 hover:bg-amber-500/10 dark:text-amber-300"
+										size="icon"
+										class="h-7 w-7 cursor-pointer border-amber-500/50 text-amber-600 hover:bg-amber-500/10 dark:text-amber-300"
+										title={store.refreshForceTesting ? '强刷中...' : '强制刷新'}
+										aria-label="强制刷新"
 										onclick={() => store.testRefresh(true)}
 										disabled={store.refreshTesting || store.refreshForceTesting}
 									>
-										<RefreshCwIcon
-											class="mr-1.5 h-3.5 w-3.5 {store.refreshForceTesting ? 'animate-spin' : ''}"
+										<RotateCcwIcon
+											class="h-3.5 w-3.5 {store.refreshForceTesting ? 'animate-spin' : ''}"
 										/>
-										{store.refreshForceTesting ? '强刷中...' : '强制刷新'}
 									</Button>
 								</div>
 							</div>
@@ -350,20 +437,6 @@
 								</div>
 							{/if}
 						</section>
-					</div>
-
-					<div
-						class="bg-muted/20 flex items-center justify-end border-t {isMobile
-							? 'px-4 py-3'
-							: 'px-6 py-3.5'}"
-					>
-						<Button
-							type="submit"
-							disabled={store.saving}
-							class="cursor-pointer {isMobile ? 'w-full' : 'min-w-[120px]'}"
-						>
-							{store.saving ? '保存中...' : '保存凭证'}
-						</Button>
 					</div>
 				</form>
 			</Tabs.Content>

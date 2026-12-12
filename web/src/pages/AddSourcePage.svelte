@@ -637,7 +637,6 @@
 		if (sourceType === 'collection') {
 			params.up_id = form.upId;
 			params.collection_type = form.collectionType;
-			params.collection_aggregate_enabled = form.collectionAggregateEnabled;
 			if (form.cover) {
 				params.cover = form.cover;
 			}
@@ -818,7 +817,6 @@
 			quick.lastAutoAppliedPath = '';
 			form.downloadAllSeasons = false;
 			form.collectionType = 'season';
-			form.collectionAggregateEnabled = false;
 			form.isManualInput = false;
 			bangumi.seasons = [];
 			bangumi.selected = [];
@@ -841,7 +839,6 @@
 			options.audioOnly = false;
 			options.audioOnlyM4aOnly = false;
 			options.flatFolder = false;
-			options.splitChaptersAfterDownload = false;
 			options.downloadChargeVideos = true;
 			options.downloadCover = true;
 			options.downloadNfo = true;
@@ -1831,36 +1828,6 @@
 										</p>
 									{/if}
 								</div>
-
-								<div class="space-y-2">
-									<Label>合集聚合</Label>
-									<div
-										class="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50 px-3 py-2 dark:border-blue-800 dark:bg-blue-950/30"
-									>
-										<div class="pr-3">
-											<div class="text-sm font-medium text-blue-800 dark:text-blue-200">
-												按同UP合集绝对顺序聚合
-											</div>
-											<p class="mt-1 text-xs text-blue-600 dark:text-blue-300">
-												开启后，该合集会归并到“同UP合集根目录”，并按该UP远端全部合集/系列列表的绝对顺序映射
-												Season xx。
-											</p>
-										</div>
-										<label class="relative inline-flex cursor-pointer items-center">
-											<input
-												type="checkbox"
-												bind:checked={form.collectionAggregateEnabled}
-												class="peer sr-only"
-											/>
-											<div
-												class="peer h-5 w-9 rounded-full bg-gray-300 peer-checked:bg-blue-600 peer-focus:ring-2 peer-focus:ring-blue-500 peer-focus:outline-none after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-white dark:bg-gray-600 dark:peer-checked:bg-blue-500"
-											></div>
-										</label>
-									</div>
-									<p class="text-muted-foreground text-xs">
-										关闭时保持合集源独立目录；开启时不压缩季号，远端排第几就是 Season 几。
-									</p>
-								</div>
 							{/if}
 
 							<!-- 视频源ID（稍后观看除外） -->
@@ -2230,45 +2197,6 @@
 								</div>
 
 								{#if sourcePlatform === 'bilibili'}
-									<!-- 分章下载 -->
-									<div
-										class="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-700"
-									>
-										<div class="flex items-center gap-2">
-											<svg
-												class="h-4 w-4 text-emerald-600 dark:text-emerald-400"
-												fill="none"
-												stroke="currentColor"
-												viewBox="0 0 24 24"
-											>
-												<path
-													stroke-linecap="round"
-													stroke-linejoin="round"
-													stroke-width="2"
-													d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"
-												/>
-											</svg>
-											<div>
-												<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
-													>分章下载</span
-												>
-												<p class="text-[10px] text-gray-500 dark:text-gray-400">
-													下载完成后按播放器章节切分为独立视频
-												</p>
-											</div>
-										</div>
-										<label class="relative inline-flex cursor-pointer items-center">
-											<input
-												type="checkbox"
-												bind:checked={options.splitChaptersAfterDownload}
-												class="peer sr-only"
-											/>
-											<div
-												class="peer h-5 w-9 rounded-full bg-gray-300 peer-checked:bg-emerald-600 peer-focus:ring-2 peer-focus:ring-emerald-500 peer-focus:outline-none after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-white dark:bg-gray-600 dark:peer-checked:bg-emerald-500"
-											></div>
-										</label>
-									</div>
-
 									<!-- 下载充电视频 -->
 									<div
 										class="flex items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-700"
@@ -3878,9 +3806,7 @@
 	selectedTemplate={batchSelectedTemplate}
 	bind:filterOptionInheritGlobal={options.filterOptionInheritGlobal}
 	bind:filterOptionDraft={options.filterOptionDraft}
-	bind:collectionAggregateEnabled={batch.collectionAggregateEnabled}
 	adding={batch.adding}
-	selectedSourceType={batch.selectedSourceType}
 	canStart={batch.canStart}
 	getPathForItem={batch.getPathForItem}
 	getItemTypeLabel={batch.getItemTypeLabel}

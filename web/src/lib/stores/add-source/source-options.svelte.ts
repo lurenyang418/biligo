@@ -36,7 +36,6 @@ export class SourceOptionsStore {
 	audioOnly = $state(false);
 	audioOnlyM4aOnly = $state(false);
 	flatFolder = $state(false);
-	splitChaptersAfterDownload = $state(false);
 	downloadChargeVideos = $state(true);
 	downloadCover = $state(true);
 	downloadNfo = $state(true);
@@ -58,7 +57,6 @@ export class SourceOptionsStore {
 			audio_only: this.audioOnly,
 			audio_only_m4a_only: this.audioOnlyM4aOnly,
 			flat_folder: this.flatFolder,
-			split_chapters_after_download: this.splitChaptersAfterDownload,
 			download_charge_videos: this.downloadChargeVideos,
 			download_cover: this.downloadCover,
 			download_nfo: this.downloadNfo,

@@ -188,19 +188,7 @@ func renderLibraryNFO(page database.DownloadPage, meta database.PageMediaMetadat
 		Published: nfoDate(mode, meta.Pubtime, meta.Favtime), Genres: genres,
 	}
 	duration := meta.Duration
-	if page.ChapterEndMS > 0 {
-		duration = (page.ChapterEndMS - page.ChapterStartMS + 999) / 1000
-		nfo.Title = meta.PageTitle
-		nfo.OriginalTitle = meta.VideoTitle
-		if group.SeriesDir != "" {
-			nfo.XMLName.Local, nfo.ShowTitle = "episodedetails", group.Title
-			nfo.Season, nfo.Episode = int32(group.Season), group.Episode
-		} else {
-			nfo.Set = &librarySet{Name: meta.VideoTitle}
-		}
-		nfo.SortTitle = fmt.Sprintf("%02d - %s", page.PID, nfo.Title)
-		nfo.UniqueID.Value = fmt.Sprintf("%s-chapter-%02d", page.BVID, page.PID)
-	} else if group.SeriesDir != "" {
+	if group.SeriesDir != "" {
 		nfo.XMLName.Local, nfo.ShowTitle = "episodedetails", group.Title
 		nfo.Season, nfo.Episode = int32(group.Season), group.Episode
 		if meta.MultiPage {

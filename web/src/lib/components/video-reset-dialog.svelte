@@ -1,31 +1,28 @@
 <script lang="ts">
 	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
+	import { Button } from '$lib/components/ui/button/index.js';
 	import { VIDEO_SOURCES, type VideoSourceType } from '$lib/consts';
 	import type { VideoSourcesResponse } from '$lib/types';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import XIcon from '@lucide/svelte/icons/x';
 
 	export let open = false;
 	export let selectedSourceType: VideoSourceType | '' = '';
 	export let selectedSourceId = '';
 	export let videoSources: VideoSourcesResponse | null = null;
 	export let forceReset = false;
-	export let resetAllTasks = true;
-	export let resetTaskPages = false;
-	export let resetTaskVideo = false;
-	export let resetTaskInfo = false;
-	export let resetTaskDanmaku = false;
-	export let resetTaskSubtitle = false;
 	export let resettingAll = false;
-	export let onResetAllTasksChange: () => void = () => {};
-	export let onSpecificTaskChange: () => void = () => {};
 	export let onConfirm: () => void = () => {};
 </script>
 
 <!-- 批量重置确认对话框 -->
 <AlertDialog.Root bind:open>
-	<AlertDialog.Content>
+	<AlertDialog.Content class="max-w-md">
 		<AlertDialog.Header>
 			<AlertDialog.Title>批量重置确认</AlertDialog.Title>
-			<AlertDialog.Description>
+			<AlertDialog.Description class="text-xs">
 				{#if selectedSourceType && selectedSourceId && videoSources}
 					{@const sourceConfig = Object.values(VIDEO_SOURCES).find(
 						(config) => config.type === selectedSourceType
@@ -33,124 +30,94 @@
 					{@const sources = videoSources[selectedSourceType as VideoSourceType]}
 					{@const currentSource = sources?.find((s) => s.id.toString() === selectedSourceId)}
 					{#if sourceConfig && currentSource}
-						确定要重置「{currentSource.name}」视频源下的所有视频状态吗？此操作将清除失败状态并重新开始下载。
+						将重置「{currentSource.name}」视频源下的视频任务状态并重新排队下载。
 					{:else}
-						确定要重置当前筛选条件下的所有视频状态吗？此操作将清除失败状态并重新开始下载。
+						将重置当前筛选条件下的视频任务状态并重新排队下载。
 					{/if}
 				{:else}
-					确定要重置所有视频状态吗？此操作将清除失败状态并重新开始下载。
+					将重置全部视频任务状态并重新排队下载。
 				{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
-		<div class="space-y-4 py-4">
-			<!-- 重置模式选择 -->
-			<div class="space-y-2">
-				<div class="text-sm font-medium">重置模式：</div>
-				<div class="space-y-2 rounded-lg border p-3">
-					<label class="flex items-center gap-2">
-						<input type="radio" bind:group={forceReset} value={false} />
-						<span class="text-sm">只重置失败的任务（推荐）</span>
-					</label>
-					<label class="flex items-center gap-2">
-						<input type="radio" bind:group={forceReset} value={true} />
-						<span class="text-sm">强制重置所有任务（包括已完成的）</span>
-					</label>
+
+		<!-- 重置模式双选卡片 -->
+		<div class="mt-2 space-y-2">
+			<button
+				type="button"
+				disabled={resettingAll}
+				onclick={() => (forceReset = false)}
+				class="flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-left transition-colors {!forceReset
+					? 'border-primary bg-accent/45'
+					: 'bg-muted/20 hover:bg-muted/40'}"
+			>
+				<div class="space-y-0.5">
+					<div class="text-sm font-medium">只重置失败任务（推荐）</div>
+					<p class="text-muted-foreground text-xs">仅重试失败项，已完成的任务保持不变。</p>
 				</div>
-			</div>
+				<span
+					class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border {!forceReset
+						? 'border-primary bg-primary text-primary-foreground'
+						: 'border-muted-foreground/40'}"
+				>
+					{#if !forceReset}
+						<CheckIcon class="h-2.5 w-2.5" />
+					{/if}
+				</span>
+			</button>
 
-			<!-- 任务类型选择 -->
-			<div class="space-y-3">
-				<div class="text-sm font-medium">选择要重置的任务类型：</div>
-
-				<!-- 重置所有任务 -->
-				<label class="flex items-center gap-2">
-					<input
-						type="checkbox"
-						bind:checked={resetAllTasks}
-						onchange={onResetAllTasksChange}
-						class="rounded border-gray-300"
-					/>
-					<span class="text-sm font-medium">重置所有任务类型</span>
-				</label>
-
-				<!-- 或选择特定任务 -->
-				<div class="ml-4 space-y-2">
-					<div class="text-muted-foreground text-sm">或选择特定任务：</div>
-
-					<label class="flex items-center gap-2">
-						<input
-							type="checkbox"
-							bind:checked={resetTaskPages}
-							onchange={onSpecificTaskChange}
-							disabled={resetAllTasks}
-							class="rounded border-gray-300"
-						/>
-						<span class="text-sm">重置视频封面</span>
-					</label>
-
-					<label class="flex items-center gap-2">
-						<input
-							type="checkbox"
-							bind:checked={resetTaskVideo}
-							onchange={onSpecificTaskChange}
-							disabled={resetAllTasks}
-							class="rounded border-gray-300"
-						/>
-						<span class="text-sm">重置视频内容</span>
-					</label>
-
-					<label class="flex items-center gap-2">
-						<input
-							type="checkbox"
-							bind:checked={resetTaskInfo}
-							onchange={onSpecificTaskChange}
-							disabled={resetAllTasks}
-							class="rounded border-gray-300"
-						/>
-						<span class="text-sm">重置视频信息</span>
-					</label>
-
-					<label class="flex items-center gap-2">
-						<input
-							type="checkbox"
-							bind:checked={resetTaskDanmaku}
-							onchange={onSpecificTaskChange}
-							disabled={resetAllTasks}
-							class="rounded border-gray-300"
-						/>
-						<span class="text-sm">重置视频弹幕</span>
-					</label>
-
-					<label class="flex items-center gap-2">
-						<input
-							type="checkbox"
-							bind:checked={resetTaskSubtitle}
-							onchange={onSpecificTaskChange}
-							disabled={resetAllTasks}
-							class="rounded border-gray-300"
-						/>
-						<span class="text-sm">重置视频字幕</span>
-					</label>
+			<button
+				type="button"
+				disabled={resettingAll}
+				onclick={() => (forceReset = true)}
+				class="flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-left transition-colors {forceReset
+					? 'border-destructive/60 bg-destructive/5'
+					: 'bg-muted/20 hover:bg-muted/40'}"
+			>
+				<div class="space-y-0.5">
+					<div class="text-sm font-medium">强制重置全部任务</div>
+					<p class="text-muted-foreground text-xs">
+						将所有任务重置为未开始并重新下载，可能覆盖本地文件。
+					</p>
 				</div>
-
-				<!-- 注意事项 -->
-				<div class="mt-4 rounded-lg border border-yellow-200 bg-yellow-50 p-3">
-					<div class="text-sm text-yellow-800">
-						<strong>说明：</strong>
-						<ul class="mt-1 list-inside list-disc">
-							<li>"只重置失败的任务"模式只会重置状态为失败的任务</li>
-							<li>"强制重置"模式会将所有选中的任务重置为"未开始"状态</li>
-							<li>选择特定任务类型时，会同时重置对应的分P下载状态</li>
-						</ul>
-					</div>
-				</div>
-			</div>
+				<span
+					class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border {forceReset
+						? 'border-destructive bg-destructive text-white'
+						: 'border-muted-foreground/40'}"
+				>
+					{#if forceReset}
+						<CheckIcon class="h-2.5 w-2.5" />
+					{/if}
+				</span>
+			</button>
 		</div>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={resettingAll}>取消</AlertDialog.Cancel>
-			<AlertDialog.Action onclick={onConfirm} disabled={resettingAll}>
-				{resettingAll ? '重置中...' : '确认重置'}
-			</AlertDialog.Action>
+
+		<AlertDialog.Footer class="mt-4 flex-row justify-end gap-1.5">
+			<Button
+				size="icon"
+				variant="outline"
+				class="h-9 w-9 cursor-pointer"
+				disabled={resettingAll}
+				title="取消"
+				aria-label="取消"
+				onclick={() => (open = false)}
+			>
+				<XIcon class="h-4 w-4" />
+			</Button>
+			<Button
+				size="icon"
+				variant={forceReset ? 'destructive' : 'default'}
+				class="h-9 w-9 cursor-pointer"
+				disabled={resettingAll}
+				title={resettingAll ? '重置中...' : forceReset ? '确认强制重置' : '确认重置失败任务'}
+				aria-label="确认重置"
+				onclick={onConfirm}
+			>
+				{#if resettingAll}
+					<LoaderCircleIcon class="h-4 w-4 animate-spin" />
+				{:else}
+					<RotateCcwIcon class="h-4 w-4" />
+				{/if}
+			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

@@ -2,15 +2,10 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button';
-	import {
-		Card,
-		CardContent,
-		CardDescription,
-		CardHeader,
-		CardTitle
-	} from '$lib/components/ui/card';
+	import { Card, CardContent } from '$lib/components/ui/card';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { Badge } from '$lib/components/ui/badge';
+	import CircleHelpIcon from '@lucide/svelte/icons/circle-help';
 	import QRCode from 'qrcode';
 	import api from '$lib/api';
 	import type { UserInfo } from '$lib/types';
@@ -200,42 +195,67 @@
 	});
 </script>
 
-<Card class="mx-auto w-full max-w-md">
-	<CardHeader class="text-center">
-		<CardTitle>扫码登录哔哩哔哩</CardTitle>
-		<CardDescription>使用手机客户端扫描二维码快速登录</CardDescription>
-	</CardHeader>
+<Card class="relative mx-auto w-full max-w-sm">
+	<!-- 右上角使用帮助悬浮提示 -->
+	<div class="group absolute top-2.5 right-2.5 z-20">
+		<button
+			type="button"
+			class="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors"
+			aria-label="使用帮助"
+		>
+			<CircleHelpIcon class="h-4 w-4" />
+		</button>
+		<div
+			class="pointer-events-none absolute top-full right-0 z-30 w-56 pt-1.5 opacity-0 transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+		>
+			<div
+				class="bg-popover text-popover-foreground rounded-lg border p-3 text-xs leading-relaxed shadow-md"
+			>
+				<div class="mb-1.5 font-medium">扫码步骤</div>
+				<ol class="text-muted-foreground list-inside list-decimal space-y-1">
+					<li>打开手机哔哩哔哩客户端</li>
+					<li>进入右下角「我的」</li>
+					<li>点击右上角扫一扫图标</li>
+					<li>扫描二维码并确认登录</li>
+				</ol>
+			</div>
+		</div>
+	</div>
 
-	<CardContent class="flex flex-col items-center space-y-4">
+	<CardContent class="flex flex-col items-center space-y-3 px-6 py-6">
 		{#if status === 'idle' && !autoRegenerate}
-			<div class="flex h-64 w-64 flex-col items-center justify-center space-y-4">
-				<div class="text-6xl text-gray-400">📱</div>
-				<p class="text-center text-sm text-gray-600">点击下方按钮生成登录二维码</p>
-				<Button onclick={generateQRCode} variant="default">生成二维码</Button>
+			<div class="flex flex-col items-center justify-center space-y-3 py-2">
+				<p class="text-muted-foreground text-center text-xs">使用哔哩哔哩 App 扫码快速登录</p>
+				<Button onclick={generateQRCode} variant="default" size="sm" class="cursor-pointer">
+					生成二维码
+				</Button>
 			</div>
 		{:else if status === 'loading'}
-			<div class="flex h-64 w-64 items-center justify-center">
+			<div class="flex h-48 w-48 items-center justify-center">
 				<Skeleton class="h-full w-full" />
 			</div>
-			<p class="text-muted-foreground text-sm">{statusMessage}</p>
+			<p class="text-muted-foreground text-xs">{statusMessage}</p>
 		{:else if status === 'error'}
-			<div class="flex h-64 w-64 flex-col items-center justify-center space-y-4">
-				<div class="text-6xl">⚠️</div>
-				<p class="text-center text-sm text-red-600">{statusMessage}</p>
-				<Button onclick={resetQRCode} variant="default">重新生成</Button>
+			<div class="flex flex-col items-center justify-center space-y-3 py-2">
+				<p class="text-center text-xs text-red-500">{statusMessage}</p>
+				<Button onclick={resetQRCode} variant="default" size="sm" class="cursor-pointer">
+					重新生成
+				</Button>
 			</div>
 		{:else if status === 'expired'}
-			<div class="flex h-64 w-64 flex-col items-center justify-center space-y-4">
-				<div class="text-6xl">⏱️</div>
-				<p class="text-center text-sm text-yellow-600">{statusMessage}</p>
-				<Button onclick={resetQRCode} variant="default">重新生成</Button>
+			<div class="flex flex-col items-center justify-center space-y-3 py-2">
+				<p class="text-center text-xs text-amber-500">{statusMessage}</p>
+				<Button onclick={resetQRCode} variant="default" size="sm" class="cursor-pointer">
+					重新生成
+				</Button>
 			</div>
 		{:else if status === 'success'}
-			<div class="flex h-64 w-64 flex-col items-center justify-center space-y-4">
-				<div class="text-6xl text-green-500">✓</div>
-				<p class="text-center text-sm font-medium text-green-600">{statusMessage}</p>
+			<div class="flex flex-col items-center justify-center space-y-3 py-2">
+				<p class="text-center text-sm font-medium text-green-500">✓ {statusMessage}</p>
 				{#if !autoRegenerate}
-					<Button onclick={switchAccount} variant="default" size="sm">切换账号</Button>
+					<Button onclick={switchAccount} variant="default" size="sm" class="cursor-pointer">
+						切换账号
+					</Button>
 				{/if}
 			</div>
 		{:else if qrCodeDataUrl}
@@ -243,39 +263,28 @@
 				<img
 					src={qrCodeDataUrl}
 					alt="登录二维码"
-					class="h-64 w-64 rounded border {status === 'scanned' ? 'opacity-75' : ''}"
+					class="h-48 w-48 rounded border {status === 'scanned' ? 'opacity-75' : ''}"
 				/>
 
 				{#if status === 'scanned'}
 					<div
 						class="absolute inset-0 flex flex-col items-center justify-center rounded bg-white/90"
 					>
-						<div class="mb-2 text-4xl text-green-500">✓</div>
-						<p class="font-medium text-green-600">已扫描</p>
+						<div class="mb-1 text-3xl text-green-500">✓</div>
+						<p class="text-sm font-medium text-green-600">已扫描</p>
 					</div>
 				{/if}
 			</div>
 
 			<div class="flex items-center space-x-2">
 				{#if status === 'waiting'}
-					<Badge variant="secondary" class="animate-pulse">等待扫码</Badge>
+					<Badge variant="secondary" class="animate-pulse text-xs">等待扫码</Badge>
 				{:else if status === 'scanned'}
-					<Badge variant="default" class="bg-green-500">已扫描</Badge>
+					<Badge variant="default" class="bg-green-500 text-xs">已扫描</Badge>
 				{/if}
 
-				<span class="text-muted-foreground text-sm">{statusMessage}</span>
+				<span class="text-muted-foreground text-xs">{statusMessage}</span>
 			</div>
 		{/if}
-
-		<details class="text-muted-foreground w-full text-sm">
-			<summary class="hover:text-foreground cursor-pointer">使用帮助</summary>
-			<ol class="mt-2 list-inside list-decimal space-y-1">
-				<li>使用手机打开哔哩哔哩客户端</li>
-				<li>点击右下角"我的"</li>
-				<li>点击右上角扫一扫图标</li>
-				<li>扫描上方二维码</li>
-				<li>在手机上确认登录</li>
-			</ol>
-		</details>
 	</CardContent>
 </Card>

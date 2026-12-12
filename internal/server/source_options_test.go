@@ -42,7 +42,6 @@ func TestSourceDownloadOptionsPatchUpdatesTheWorkerSettings(t *testing.T) {
 		{"favorite/1", `{"download_cover":false,"download_nfo":false}`, "fixture-token", `"download_nfo":false`, http.StatusOK},
 		{"favorite/1", `{"filter_option":` + filter + `}`, "fixture-token", `"codecs":["AVC"]`, http.StatusOK},
 		{"favorite/1", `{"audio_only":false,"filter_option":{"codecs":[]}}`, "fixture-token", "", http.StatusBadRequest},
-		{"collection/1", `{"collection_aggregate_enabled":true}`, "fixture-token", `"collection_aggregate_enabled":true`, http.StatusOK},
 		{"submission/1", `{"use_dynamic_api":true}`, "fixture-token", `"use_dynamic_api":true`, http.StatusOK},
 		{"watch_later/1", `{"download_charge_videos":true}`, "fixture-token", `"download_charge_videos":true`, http.StatusOK},
 

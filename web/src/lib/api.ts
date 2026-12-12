@@ -7,8 +7,6 @@ import type {
 	VideoResponse,
 	ResetVideoResponse,
 	ResetAllVideosResponse,
-	UpdateVideoStatusRequest,
-	UpdateVideoStatusResponse,
 	ApiError,
 	AddVideoSourceRequest,
 	AddVideoSourceResponse,
@@ -18,7 +16,6 @@ import type {
 	FilenamePreviewRequest,
 	FilenamePreviewResponse,
 	RefreshDanmakuResponse,
-	LocalSubtitleTrack,
 	UpdateConfigRequest,
 	UpdateConfigResponse,
 	SearchRequest,
@@ -48,7 +45,6 @@ import type {
 	InitialSetupCheckResponse,
 	TaskControlStatusResponse,
 	TaskControlResponse,
-	VideoPlayInfoResponse,
 	ValidateFavoriteResponse,
 	SubmissionVideosRequest,
 	SubmissionVideosResponse,
@@ -68,14 +64,6 @@ import type {
 } from './types';
 import { ErrorType } from './types';
 import { wsManager } from './ws';
-
-type ResetSpecificTasksOptions =
-	| number[]
-	| {
-			taskIndexes?: number[];
-			videoTaskIndexes?: number[];
-			pageTaskIndexes?: number[];
-	  };
 
 // API 基础配置
 const API_BASE_URL = '/api';
@@ -258,13 +246,6 @@ class ApiClient {
 		return this.get<VideoResponse>(`/videos/${id}`);
 	}
 
-	async getPageSubtitles(
-		id: number,
-		signal: AbortSignal
-	): Promise<ApiResponse<LocalSubtitleTrack[]>> {
-		return this.request<LocalSubtitleTrack[]>(`/pages/${id}/subtitles`, { method: 'GET', signal });
-	}
-
 	async refreshVideoDanmaku(id: number): Promise<ApiResponse<RefreshDanmakuResponse>> {
 		return this.post<RefreshDanmakuResponse>(`/videos/${id}/refresh-danmaku`);
 	}
@@ -317,32 +298,6 @@ class ApiClient {
 	 */
 	async deleteVideo(id: string | number): Promise<ApiResponse<DeleteVideoResponse>> {
 		return this.delete<DeleteVideoResponse>(`/videos/${id}`);
-	}
-
-	/**
-	 * 选择性重置特定任务
-	 * @param taskIndexes 要重置的任务索引列表；也可分别传 videoTaskIndexes / pageTaskIndexes
-	 * @param params 可选的查询参数，用于筛选要重置的视频（与 /api/videos 参数保持一致的子集）
-	 * @param force 是否强制重置（包括已完成的任务）
-	 */
-	async resetSpecificTasks(
-		taskIndexes: ResetSpecificTasksOptions,
-		params?: VideosRequest,
-		force: boolean = false
-	): Promise<ApiResponse<ResetAllVideosResponse>> {
-		const taskPayload = Array.isArray(taskIndexes)
-			? { task_indexes: taskIndexes }
-			: {
-					task_indexes: taskIndexes.taskIndexes ?? [],
-					video_task_indexes: taskIndexes.videoTaskIndexes ?? [],
-					page_task_indexes: taskIndexes.pageTaskIndexes ?? []
-				};
-		const requestBody = {
-			...taskPayload,
-			force,
-			...params
-		};
-		return this.post<ResetAllVideosResponse>('/videos/reset-specific-tasks', requestBody);
 	}
 
 	/**
@@ -436,7 +391,6 @@ class ApiClient {
 			audio_only_m4a_only?: boolean;
 			flat_folder?: boolean;
 			generate_image_post_video?: boolean;
-			split_chapters_after_download?: boolean;
 			download_charge_videos?: boolean;
 			download_cover?: boolean;
 			download_nfo?: boolean;
@@ -445,14 +399,6 @@ class ApiClient {
 			download_ai_subtitle?: boolean;
 			ai_subtitle_language?: string;
 			use_dynamic_api?: boolean;
-			collection_aggregate_enabled?: boolean;
-			ai_rename?: boolean;
-			ai_rename_video_prompt?: string;
-			ai_rename_audio_prompt?: string;
-			ai_rename_enable_multi_page?: boolean;
-			ai_rename_enable_collection?: boolean;
-			ai_rename_enable_bangumi?: boolean;
-			ai_rename_rename_parent_dir?: boolean;
 			filter_option?: FilterOption | null;
 		}
 	): Promise<
@@ -464,7 +410,6 @@ class ApiClient {
 			audio_only_m4a_only: boolean;
 			flat_folder: boolean;
 			generate_image_post_video?: boolean;
-			split_chapters_after_download: boolean;
 			download_charge_videos: boolean;
 			download_cover: boolean;
 			download_nfo: boolean;
@@ -472,16 +417,7 @@ class ApiClient {
 			download_subtitle: boolean;
 			download_ai_subtitle: boolean;
 			ai_subtitle_language: string;
-			ai_rename: boolean;
-			ai_rename_video_prompt: string;
-			ai_rename_audio_prompt: string;
-			ai_rename_enable_multi_page: boolean;
-			ai_rename_enable_collection: boolean;
-			ai_rename_enable_bangumi: boolean;
-			ai_rename_rename_parent_dir: boolean;
 			use_dynamic_api: boolean;
-			collection_aggregate_enabled: boolean;
-			collection_aggregate_season_number?: number;
 			filter_option?: FilterOption | null;
 			message: string;
 		}>
@@ -494,7 +430,6 @@ class ApiClient {
 			audio_only_m4a_only: boolean;
 			flat_folder: boolean;
 			generate_image_post_video?: boolean;
-			split_chapters_after_download: boolean;
 			download_charge_videos: boolean;
 			download_cover: boolean;
 			download_nfo: boolean;
@@ -502,16 +437,7 @@ class ApiClient {
 			download_subtitle: boolean;
 			download_ai_subtitle: boolean;
 			ai_subtitle_language: string;
-			ai_rename: boolean;
-			ai_rename_video_prompt: string;
-			ai_rename_audio_prompt: string;
-			ai_rename_enable_multi_page: boolean;
-			ai_rename_enable_collection: boolean;
-			ai_rename_enable_bangumi: boolean;
-			ai_rename_rename_parent_dir: boolean;
 			use_dynamic_api: boolean;
-			collection_aggregate_enabled: boolean;
-			collection_aggregate_season_number?: number;
 			filter_option?: FilterOption | null;
 			message: string;
 		}>(`/video-sources/${sourceType}/${id}/download-options`, options);
@@ -764,18 +690,6 @@ class ApiClient {
 	}
 
 	/**
-	 * 更新视频状态
-	 * @param id 视频ID
-	 * @param request 状态更新请求
-	 */
-	async updateVideoStatus(
-		id: string | number,
-		request: UpdateVideoStatusRequest
-	): Promise<ApiResponse<UpdateVideoStatusResponse>> {
-		return this.post<UpdateVideoStatusResponse>(`/videos/${id}/update-status`, request);
-	}
-
-	/**
 	 * 检查是否需要初始设置
 	 */
 	async checkInitialSetup(): Promise<ApiResponse<InitialSetupCheckResponse>> {
@@ -852,38 +766,11 @@ class ApiClient {
 	}
 
 	/**
-	 * 获取视频播放信息（在线播放用）
-	 * @param videoId 视频ID或分页ID
-	 */
-	async getVideoPlayInfo(
-		videoId: string | number,
-		options?: { refresh?: boolean }
-	): Promise<ApiResponse<VideoPlayInfoResponse>> {
-		const params =
-			typeof options?.refresh === 'boolean'
-				? {
-						refresh: options.refresh
-					}
-				: undefined;
-		return this.get<VideoPlayInfoResponse>(`/videos/${videoId}/play-info`, params);
-	}
-
-	/**
 	 * 获取视频BVID信息（用于构建B站链接）
 	 * @param videoId 视频ID或分页ID
 	 */
 	async getVideoBvid(videoId: string | number): Promise<ApiResponse<VideoBvidResponse>> {
 		return this.get<VideoBvidResponse>(`/videos/${videoId}/bvid`);
-	}
-
-	/**
-	 * 获取代理视频流URL
-	 * @param streamUrl 原始视频流URL
-	 */
-	getProxyStreamUrl(streamUrl: string, options?: { transmux?: boolean }): string {
-		const encodedUrl = encodeURIComponent(streamUrl);
-		const transmuxParam = options?.transmux ? '&transmux=1' : '';
-		return `${this.baseURL}/videos/proxy-stream?url=${encodedUrl}${transmuxParam}`;
 	}
 
 	/**
@@ -1120,8 +1007,6 @@ export const api = {
 	 */
 	getVideo: (id: string | number) => apiClient.getVideo(id),
 
-	getPageSubtitles: (id: number, signal: AbortSignal) => apiClient.getPageSubtitles(id, signal),
-
 	refreshVideoDanmaku: (id: number) => apiClient.refreshVideoDanmaku(id),
 
 	refreshPageDanmaku: (id: number) => apiClient.refreshPageDanmaku(id),
@@ -1149,21 +1034,6 @@ export const api = {
 	 * 删除视频（软删除）
 	 */
 	deleteVideo: (id: string | number) => apiClient.deleteVideo(id),
-
-	/**
-	 * 选择性重置特定任务
-	 */
-	resetSpecificTasks: (
-		taskIndexes: ResetSpecificTasksOptions,
-		params?: {
-			collection?: number;
-			favorite?: number;
-			submission?: number;
-			bangumi?: number;
-			watch_later?: number;
-		},
-		force?: boolean
-	) => apiClient.resetSpecificTasks(taskIndexes, params, force),
 
 	/**
 	 * 设置认证 token
@@ -1262,12 +1132,6 @@ export const api = {
 	cancelQueueTask: (taskId: string) => apiClient.cancelQueueTask(taskId),
 
 	/**
-	 * 更新视频状态
-	 */
-	updateVideoStatus: (id: string | number, request: UpdateVideoStatusRequest) =>
-		apiClient.updateVideoStatus(id, request),
-
-	/**
 	 * 更新视频源启用状态
 	 */
 	updateVideoSourceEnabled: (sourceType: string, id: number, enabled: boolean) =>
@@ -1296,7 +1160,6 @@ export const api = {
 			audio_only_m4a_only?: boolean;
 			flat_folder?: boolean;
 			generate_image_post_video?: boolean;
-			split_chapters_after_download?: boolean;
 			download_charge_videos?: boolean;
 			download_cover?: boolean;
 			download_nfo?: boolean;
@@ -1305,13 +1168,6 @@ export const api = {
 			download_ai_subtitle?: boolean;
 			ai_subtitle_language?: string;
 			use_dynamic_api?: boolean;
-			ai_rename?: boolean;
-			ai_rename_video_prompt?: string;
-			ai_rename_audio_prompt?: string;
-			ai_rename_enable_multi_page?: boolean;
-			ai_rename_enable_collection?: boolean;
-			ai_rename_enable_bangumi?: boolean;
-			ai_rename_rename_parent_dir?: boolean;
 			filter_option?: FilterOption | null;
 		}
 	) => apiClient.updateVideoSourceDownloadOptions(sourceType, id, options),
@@ -1413,21 +1269,9 @@ export const api = {
 	refreshScanning: () => apiClient.refreshScanning(),
 
 	/**
-	 * 获取视频播放信息（在线播放用）
-	 */
-	getVideoPlayInfo: (videoId: string | number, options?: { refresh?: boolean }) =>
-		apiClient.getVideoPlayInfo(videoId, options),
-
-	/**
 	 * 获取视频BVID信息（用于构建B站链接）
 	 */
 	getVideoBvid: (videoId: string | number) => apiClient.getVideoBvid(videoId),
-
-	/**
-	 * 获取代理视频流URL
-	 */
-	getProxyStreamUrl: (streamUrl: string, options?: { transmux?: boolean }) =>
-		apiClient.getProxyStreamUrl(streamUrl, options),
 
 	/**
 	 * 获取UP主投稿列表

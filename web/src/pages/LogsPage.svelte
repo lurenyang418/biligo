@@ -504,9 +504,11 @@
 		</div>
 	</div>
 {:else}
-	<Card.Root class="gap-0 overflow-hidden py-0">
+	<Card.Root class="gap-0 py-0">
 		<!-- 单行筛选与操作工具栏 -->
-		<div class="bg-muted/30 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+		<div
+			class="bg-muted/30 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b px-3 py-2"
+		>
 			<div class="flex flex-wrap items-center gap-2">
 				<!-- 紧凑日志级别胶囊 -->
 				<div
@@ -539,7 +541,7 @@
 						type="text"
 						bind:value={searchQuery}
 						placeholder="筛选消息或来源..."
-						class="h-7 pr-7 pl-8 text-xs"
+						class="h-8 pr-7 pl-8 text-xs"
 					/>
 					{#if searchQuery}
 						<button
@@ -565,7 +567,7 @@
 					<Button
 						variant="secondary"
 						size="sm"
-						class="h-6 px-2 text-xs"
+						class="h-7 px-2 text-xs"
 						onclick={handlePendingLiveClick}
 					>
 						+{pendingLiveCount} 条新日志，点击刷新
@@ -573,7 +575,7 @@
 				{/if}
 			</div>
 
-			<div class="flex flex-wrap items-center gap-1.5">
+			<div class="flex shrink-0 items-center gap-1.5">
 				<CustomSelect
 					id="perPage"
 					value={perPage}
@@ -590,21 +592,21 @@
 						void loadLogs(getCurrentLevelFilter(), 1);
 					}}
 					size="sm"
-					class="border-input bg-background h-7 rounded-md border px-2 text-xs"
+					class="border-input bg-background h-8 w-28 rounded-md border px-2.5 text-xs"
 				/>
 
 				<Button
 					variant="outline"
 					size="sm"
 					onclick={toggleAutoRefresh}
-					class="h-7 gap-1.5 px-2.5 text-xs"
+					class="h-8 cursor-pointer gap-1.5 px-2.5 text-xs"
 					title={autoRefresh ? '点击暂停实时日志推送' : '点击开启实时日志推送'}
 				>
 					<span
 						class="h-2 w-2 rounded-full {liveStreamStatus === 'connected'
 							? 'bg-emerald-500'
 							: liveStreamStatus === 'connecting'
-								? 'bg-blue-500'
+								? 'animate-pulse bg-blue-500'
 								: liveStreamStatus === 'error'
 									? 'bg-amber-500'
 									: 'bg-muted-foreground/40'}"
@@ -614,25 +616,26 @@
 
 				<Button
 					variant="outline"
-					size="sm"
+					size="icon"
 					onclick={handleRefresh}
 					disabled={isLoading}
-					class="h-7 w-7 p-0"
+					class="h-8 w-8 cursor-pointer"
 					title="刷新日志"
+					aria-label="刷新日志"
 				>
 					<RefreshCw class="h-3.5 w-3.5 {isLoading ? 'animate-spin' : ''}" />
 				</Button>
 
 				<Button
 					variant="outline"
-					size="sm"
+					size="icon"
 					onclick={exportLogs}
 					disabled={isLoading || !isAuthenticated}
-					class="h-7 gap-1 px-2.5 text-xs"
+					class="h-8 w-8 cursor-pointer"
 					title="导出内存缓冲区中的当前级别日志（最多 10000 条）"
+					aria-label="导出日志"
 				>
 					<Download class="h-3.5 w-3.5" />
-					导出
 				</Button>
 			</div>
 		</div>

@@ -70,12 +70,8 @@ func DanmakuHandler(db *database.DB, client *bilibili.Client, root string) Handl
 			}
 		}
 		var part bilibili.Page
-		sourcePID := int(page.PID)
-		if page.ChapterEndMS > 0 {
-			sourcePID = 1
-		}
 		for _, item := range pages {
-			if item.Index == sourcePID {
+			if item.Index == int(page.PID) {
 				part = item
 				break
 			}
@@ -88,12 +84,9 @@ func DanmakuHandler(db *database.DB, client *bilibili.Client, root string) Handl
 		}
 		fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()
-		items, err := client.Danmaku(fetchCtx, cred, detail.AID, part.CID, part.Duration, page.ChapterStartMS, page.ChapterEndMS)
+		items, err := client.Danmaku(fetchCtx, cred, detail.AID, part.CID, part.Duration, 0, 0)
 		if err != nil {
 			return err
-		}
-		if page.ChapterEndMS > 0 {
-			items = cropChapterDanmaku(items, page.ChapterStartMS, page.ChapterEndMS)
 		}
 		existing, err := readDanmakuFile(library, destination)
 		if err != nil {

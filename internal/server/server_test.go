@@ -66,17 +66,6 @@ func TestAPIAuthenticationAndEventSourceToken(t *testing.T) {
 	}
 }
 
-func TestPlayInfoRouteReturnsNotFoundForMissingVideo(t *testing.T) {
-	s, _ := newTestServer(t, "secret-token")
-	req := httptest.NewRequest(http.MethodGet, "/api/videos/42/play-info", nil)
-	req.Header.Set("Authorization", "secret-token")
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body.String())
-	}
-}
-
 func TestUnknownAPIIsJSONAndSPAPathFallsBack(t *testing.T) {
 	s, _ := newTestServer(t, "secret-token")
 	s.assets = fstest.MapFS{}

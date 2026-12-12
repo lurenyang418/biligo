@@ -13,9 +13,7 @@
 	export let selectedTemplate = '';
 	export let filterOptionInheritGlobal = true;
 	export let filterOptionDraft: FilterOption;
-	export let collectionAggregateEnabled = false;
 	export let adding = false;
-	export let selectedSourceType: string | null = null;
 	export let canStart = false;
 	export let getPathForItem: (item: BatchSelectedItem) => string = () => '';
 	export let getItemTypeLabel: (item: BatchSelectedItem) => string = () => '';
@@ -123,35 +121,6 @@
 						</div>
 					{/if}
 				</div>
-
-				{#if selectedSourceType === 'collection'}
-					<div class="space-y-2">
-						<Label>合集聚合</Label>
-						<div
-							class="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50 px-3 py-2 dark:border-blue-800 dark:bg-blue-950/30"
-						>
-							<div class="pr-3">
-								<div class="text-sm font-medium text-blue-800 dark:text-blue-200">
-									按同UP合集绝对顺序聚合
-								</div>
-								<p class="mt-1 text-xs text-blue-600 dark:text-blue-300">
-									批量添加的合集源将按各自UP远端合集/系列列表顺序映射 Season
-									xx，并归并到对应UP合集根目录。
-								</p>
-							</div>
-							<label class="relative inline-flex cursor-pointer items-center">
-								<input
-									type="checkbox"
-									bind:checked={collectionAggregateEnabled}
-									class="peer sr-only"
-								/>
-								<div
-									class="peer h-5 w-9 rounded-full bg-gray-300 peer-checked:bg-blue-600 peer-focus:ring-2 peer-focus:ring-blue-500 peer-focus:outline-none after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-white dark:bg-gray-600 dark:peer-checked:bg-blue-500"
-								></div>
-							</label>
-						</div>
-					</div>
-				{/if}
 
 				<div class="max-h-60 overflow-y-auto rounded border">
 					<div class="space-y-2 p-3">

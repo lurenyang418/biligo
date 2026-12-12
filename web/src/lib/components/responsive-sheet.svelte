@@ -2,7 +2,6 @@
 	export let open: boolean = false;
 	export let onOpenChange: (open: boolean) => void = () => {};
 	export let title: string;
-	export let description: string = '';
 	export let titleTooltip: string = '';
 	export let isMobile: boolean = false;
 	export let backgroundImage: string = '';
@@ -14,11 +13,9 @@
 </script>
 
 {#if open}
-	<section
-		class="bg-card relative flex w-full flex-col overflow-hidden rounded-xl border shadow-sm {className}"
-	>
+	<section class="bg-card relative flex w-full flex-col rounded-xl border shadow-sm {className}">
 		{#if backgroundImage}
-			<div class="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+			<div class="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-xl">
 				<img
 					src={backgroundImage}
 					alt="背景"
@@ -30,17 +27,17 @@
 			</div>
 		{/if}
 
-		<header class="relative z-10 border-b {isMobile ? 'px-4 py-3.5' : 'px-6 py-4'}">
-			<div class="flex flex-col gap-1">
-				<slot name="header">
+		<header class="relative z-20 border-b {isMobile ? 'px-4 py-2.5' : 'px-6 py-3'}">
+			<slot name="header">
+				<div class="flex items-center justify-between gap-3">
 					<h2 class="text-foreground text-base font-semibold" title={titleTooltip || undefined}>
 						{title}
 					</h2>
-					{#if description}
-						<p class="text-muted-foreground text-sm" data-glossary-ignore="true">{description}</p>
-					{/if}
-				</slot>
-			</div>
+					<div class="flex shrink-0 items-center gap-1.5">
+						<slot name="header-actions" />
+					</div>
+				</div>
+			</slot>
 		</header>
 
 		<div class="relative z-10 flex flex-col">

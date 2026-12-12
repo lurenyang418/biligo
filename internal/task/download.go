@@ -61,9 +61,6 @@ func FavoriteDownloadHandler(db *database.DB, client *bilibili.Client, fetch *do
 					Done: info.Size(), Total: info.Size()}); err != nil {
 					return err
 				}
-				if page.ChapterEndMS > 0 {
-					return downloadChapterSidecars(ctx, db, client, job, page, library, root, nil)
-				}
 				return finishPageSidecars(ctx, db, client, job, page, library, rel, *page.Path, nil)
 			}
 			return errors.New("existing download record references missing or invalid media")
@@ -85,21 +82,7 @@ func FavoriteDownloadHandler(db *database.DB, client *bilibili.Client, fetch *do
 		if err != nil {
 			return err
 		}
-		var chapterNaming groupedChapterNaming
-		if page.CollectionAggregate && page.CollectionSeason <= 0 {
-			aggregation, err := db.CollectionAggregation(ctx, page.CollectionID)
-			if err != nil {
-				return err
-			}
-			cred, err := db.Credential(ctx)
-			if err != nil {
-				return err
-			}
-			if err := resolveCollectionSeason(ctx, db, client, cred, job, page.CollectionID, aggregation); err != nil {
-				return err
-			}
-		}
-		if len(names) != 0 || page.CollectionAggregate || page.EpisodeType == database.BangumiKind.EpisodeType() {
+		if len(names) != 0 || page.EpisodeType == database.BangumiKind.EpisodeType() {
 			meta, err := db.NamingMedia(ctx, page)
 			if err != nil {
 				return err
@@ -113,27 +96,11 @@ func FavoriteDownloadHandler(db *database.DB, client *bilibili.Client, fetch *do
 					return err
 				}
 			}
-			grouped := !page.Flat && page.GroupChapterKey != "" && (page.CollectionAggregate || names.SubmissionSeasonal() && meta.SubmissionGroup)
-			if grouped {
-				plan, err := prepareGroupedChapters(ctx, db, client, job, page)
-				if err != nil {
-					return err
-				}
-				if plan.First > 0 {
-					if page.CollectionAggregate {
-						meta.Episode = plan.First
-					} else {
-						meta.SubmissionEpisode = plan.First
-					}
-					chapterNaming = groupedChapterNaming{plan: plan, baseDir: baseDir, media: meta, settings: names}
-				}
-			}
 			layout, err := names.ResolveLayout(baseDir, meta, ext)
 			if err != nil {
 				return fmt.Errorf("resolve download filename: %w", err)
 			}
 			destination = layout.Path
-			chapterNaming.layout = layout
 		}
 		destDir = filepath.Dir(destination)
 		work := filepath.Join(destDir, ".biligo-work", job.ID)
@@ -198,14 +165,6 @@ func FavoriteDownloadHandler(db *database.DB, client *bilibili.Client, fetch *do
 			return media.ErrInvalidMedia
 		}
 		images := make(map[string]bilibili.CoverImage)
-		split, err := processDownloadChapters(ctx, db, client, processor, library, root, work, stage, destination, job, page, images, chapterNaming)
-		if err != nil {
-			return err
-		}
-		if split {
-			cleanDownloadWork(library, root, work)
-			return downloadChapterSidecars(ctx, db, client, job, page, library, root, images)
-		}
 		if page.AudioOnly {
 			if err := embedDownloadAudioCovers(ctx, db, client, processor, library, page, work, destination,
 				[]audioCoverTarget{{stage, destination}}, images); err != nil {

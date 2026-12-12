@@ -51,8 +51,7 @@ func TestListVideoSourcesFromReadOnlyHeiFixture(t *testing.T) {
 	}
 	collection := got.Collection[0]
 	if collection.CollectionType != "series" || collection.CollectionID == nil || *collection.CollectionID != 99 ||
-		collection.CollectionUpperID == nil || *collection.CollectionUpperID != 77 || !collection.CollectionAggregateEnabled ||
-		collection.CollectionAggregateSeasonNumber == nil || *collection.CollectionAggregateSeasonNumber != 3 ||
+		collection.CollectionUpperID == nil || *collection.CollectionUpperID != 77 ||
 		collection.LatestRowAt != "2026-10-20 12:34:56" || collection.BlacklistKeywords == nil ||
 		len(*collection.BlacklistKeywords) != 0 || !collection.DownloadAISubtitle ||
 		collection.FilterOption == nil || !reflect.DeepEqual(collection.FilterOption.Codecs, []string{"HEV"}) {

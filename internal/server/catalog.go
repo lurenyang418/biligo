@@ -22,10 +22,9 @@ func (s *Server) createVideoSource(c *gin.Context) {
 		Name                string   `json:"name"`
 		Path                string   `json:"path"`
 		UploaderID          string   `json:"up_id"`
-		CollectionType      string   `json:"collection_type"`
-		CollectionCover     *string  `json:"cover"`
-		CollectionAggregate bool     `json:"collection_aggregate_enabled"`
-		SelectedVideos      []string `json:"selected_videos"`
+		CollectionType  string   `json:"collection_type"`
+		CollectionCover *string  `json:"cover"`
+		SelectedVideos  []string `json:"selected_videos"`
 		UseDynamic          bool     `json:"use_dynamic_api"`
 		MediaID             *string  `json:"media_id"`
 		EpisodeID           string   `json:"ep_id"`
@@ -106,7 +105,7 @@ func (s *Server) createVideoSource(c *gin.Context) {
 		if name == "" {
 			name = "合集 " + strconv.FormatInt(sid, 10)
 		}
-		collection := database.CollectionOptions{Ref: ref, Cover: request.CollectionCover, Aggregate: request.CollectionAggregate}
+		collection := database.CollectionOptions{Ref: ref, Cover: request.CollectionCover}
 		localID, err = s.db.CreateCollection(ctx, name, path, collection, request.FavoriteOptions)
 	case database.SubmissionKind:
 		label = "UP 主投稿"

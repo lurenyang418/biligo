@@ -119,7 +119,6 @@ func TestVideoDetailHTTPStatus(t *testing.T) {
 		{"/api/videos/123", http.StatusNotFound},
 		{"/api/videos/2147483648", http.StatusBadRequest},
 		{"/api/videos/nope", http.StatusBadRequest},
-		{"/api/videos/proxy-stream", http.StatusBadRequest},
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)

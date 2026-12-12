@@ -94,8 +94,6 @@ export interface VideoSource {
 	s_id?: number; // 合集ID
 	m_id?: number; // UP主ID (用于合集)
 	collection_type?: string; // 合集类型: season/series
-	collection_aggregate_enabled: boolean; // 合集源：是否启用合集聚合
-	collection_aggregate_season_number?: number; // 合集源：缓存的绝对季度编号
 	upper_id?: number; // UP主ID (用于投稿)
 	season_id?: string; // 番剧season_id
 	media_id?: string; // 番剧media_id
@@ -119,7 +117,6 @@ export interface VideoSource {
 	audio_only_m4a_only: boolean; // 仅音频时只保留m4a（不下载封面/nfo/弹幕/字幕）
 	flat_folder: boolean; // 平铺目录模式（不为每个视频创建子文件夹）
 	generate_image_post_video?: boolean; // 图文作品是否额外合成幻灯片 MP4
-	split_chapters_after_download: boolean; // 下载后按播放器章节切分为独立视频
 	download_charge_videos: boolean; // 是否下载充电视频
 	download_cover: boolean; // 是否下载本地封面（thumb/poster）
 	download_nfo: boolean; // 是否生成 NFO 元数据
@@ -127,13 +124,6 @@ export interface VideoSource {
 	download_subtitle: boolean; // 是否下载字幕
 	download_ai_subtitle: boolean; // 是否下载 B 站 AI 字幕
 	ai_subtitle_language: string; // AI 字幕优先语言
-	ai_rename: boolean; // 是否启用AI重命名
-	ai_rename_video_prompt: string; // AI重命名视频提示词
-	ai_rename_audio_prompt: string; // AI重命名音频提示词
-	ai_rename_enable_multi_page: boolean; // 对多P视频启用AI重命名
-	ai_rename_enable_collection: boolean; // 对合集视频启用AI重命名
-	ai_rename_enable_bangumi: boolean; // 对番剧启用AI重命名
-	ai_rename_rename_parent_dir: boolean; // AI重命名时重命名上级目录
 }
 
 // 视频来源响应类型
@@ -188,7 +178,6 @@ export interface VideoSourceTag {
 	source_type: string;
 	source_type_label: string;
 	source_name: string;
-	split_chapters_after_download: boolean;
 	audio_only: boolean;
 	audio_only_m4a_only: boolean;
 	flat_folder: boolean;
@@ -288,7 +277,6 @@ export interface AddVideoSourceRequest {
 	path: string;
 	cover?: string;
 	collection_type?: string;
-	collection_aggregate_enabled?: boolean;
 	media_id?: string;
 	ep_id?: string;
 	download_all_seasons?: boolean;
@@ -309,7 +297,6 @@ export interface AddVideoSourceRequest {
 	audio_only?: boolean; // 仅下载音频（输出m4a格式）
 	audio_only_m4a_only?: boolean; // 仅音频时只保留m4a（不下载封面/nfo/弹幕/字幕）
 	flat_folder?: boolean; // 平铺目录模式（不为每个视频创建子文件夹）
-	split_chapters_after_download?: boolean; // 下载后按播放器章节切分为独立视频
 	download_charge_videos?: boolean; // 是否下载充电视频（默认true）
 	download_cover?: boolean; // 是否下载本地封面（默认true）
 	download_nfo?: boolean; // 是否生成 NFO 元数据（默认true）
@@ -318,14 +305,6 @@ export interface AddVideoSourceRequest {
 	download_ai_subtitle?: boolean; // 是否下载 B 站 AI 字幕（默认true）
 	ai_subtitle_language?: string; // AI 字幕优先语言（默认 zh-CN）
 	use_dynamic_api?: boolean; // 投稿源：是否使用动态API
-	ai_rename?: boolean; // 是否启用AI重命名（默认false）
-	ai_rename_video_prompt?: string; // AI重命名视频提示词
-	ai_rename_audio_prompt?: string; // AI重命名音频提示词
-	// AI重命名高级选项
-	ai_rename_enable_multi_page?: boolean; // 对多P视频启用AI重命名
-	ai_rename_enable_collection?: boolean; // 对合集视频启用AI重命名
-	ai_rename_enable_bangumi?: boolean; // 对番剧启用AI重命名
-	ai_rename_rename_parent_dir?: boolean; // AI重命名时重命名上级目录
 }
 
 // 添加视频源响应类型
@@ -365,7 +344,6 @@ export interface ConfigResponse {
 	parallel_download_enabled: boolean;
 	parallel_download_threads: number;
 	parallel_download_use_aria2: boolean;
-	split_chapters_after_download?: boolean;
 	proxy?: string;
 	// 新增视频质量设置
 	video_max_quality?: string;
@@ -480,8 +458,6 @@ export interface ConfigResponse {
 			solve_timeout?: number;
 		};
 	};
-	// AI重命名配置
-	ai_rename?: AiRenameConfig;
 	// 服务器绑定地址
 	bind_address: string;
 }
@@ -519,20 +495,6 @@ export interface FilenamePreviewResponse {
 	warnings: string[];
 }
 
-// AI重命名配置类型
-export interface AiRenameConfig {
-	enabled: boolean;
-	provider: string;
-	base_url: string;
-	api_key?: string;
-	deepseek_web_token?: string;
-	model: string;
-	timeout_seconds: number;
-	video_prompt_hint: string;
-	audio_prompt_hint: string;
-	rename_parent_dir: boolean;
-}
-
 // 更新配置请求类型
 export interface UpdateConfigRequest {
 	video_name?: string;
@@ -550,7 +512,6 @@ export interface UpdateConfigRequest {
 	parallel_download_enabled?: boolean;
 	parallel_download_threads?: number;
 	parallel_download_use_aria2?: boolean;
-	split_chapters_after_download?: boolean;
 	proxy?: string;
 	// 新增视频质量设置
 	video_max_quality?: string;
@@ -652,17 +613,6 @@ export interface UpdateConfigRequest {
 	risk_control_auto_solve_api_key?: string;
 	risk_control_auto_solve_max_retries?: number;
 	risk_control_auto_solve_timeout?: number;
-	// AI重命名配置
-	ai_rename_enabled?: boolean;
-	ai_rename_provider?: string;
-	ai_rename_base_url?: string;
-	ai_rename_api_key?: string;
-	ai_rename_deepseek_web_token?: string;
-	ai_rename_model?: string;
-	ai_rename_timeout_seconds?: number;
-	ai_rename_video_prompt_hint?: string;
-	ai_rename_audio_prompt_hint?: string;
-	ai_rename_rename_parent_dir?: boolean;
 	// 服务器绑定地址
 	bind_address?: string;
 }
@@ -1365,12 +1315,10 @@ export interface DatabaseStatusResponse {
 
 export type DatabaseMaintenanceAction =
 	| 'clear_image_cache'
-	| 'clear_ai_history'
 	| 'clear_queue_history'
 	| 'clean_orphans'
 	| 'vacuum'
-	| 'backup'
-	| 'clean_logs';
+	| 'backup';
 
 export interface DatabaseMaintenanceResponse {
 	success: boolean;

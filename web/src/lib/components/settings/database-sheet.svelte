@@ -5,11 +5,17 @@
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
 	import Loading from '$lib/components/ui/Loading.svelte';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import CopyIcon from '@lucide/svelte/icons/copy';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
+	import ImageOffIcon from '@lucide/svelte/icons/image-off';
+	import ListXIcon from '@lucide/svelte/icons/list-x';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import UploadIcon from '@lucide/svelte/icons/upload';
+	import { toast } from 'svelte-sonner';
 	import type { DatabaseSettingsStore } from '$lib/stores/settings/database.svelte';
 	import { formatBytes } from '$lib/stores/settings/database.svelte';
 
@@ -23,6 +29,31 @@
 	let { store, open = false, onOpenChange = () => {}, isMobile = false }: Props = $props();
 
 	let importFileInput = $state<HTMLInputElement | undefined>(undefined);
+	let showEmptyTables = $state(false);
+	let copiedPath = $state(false);
+	let copiedPathTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const nonEmptyTables = $derived(
+		store.status ? store.status.tables.filter((t) => t.rows > 0) : []
+	);
+	const emptyTableCount = $derived(
+		store.status ? store.status.tables.filter((t) => t.rows === 0).length : 0
+	);
+	const visibleTables = $derived(showEmptyTables ? (store.status?.tables ?? []) : nonEmptyTables);
+
+	async function copyDbPath(path: string) {
+		try {
+			await navigator.clipboard.writeText(path);
+			copiedPath = true;
+			if (copiedPathTimer) clearTimeout(copiedPathTimer);
+			copiedPathTimer = setTimeout(() => {
+				copiedPath = false;
+			}, 1800);
+			toast.success('已复制数据库路径');
+		} catch {
+			toast.error('复制失败');
+		}
+	}
 
 	function selectImportFile() {
 		importFileInput?.click();
@@ -42,10 +73,23 @@
 	{open}
 	{onOpenChange}
 	title="数据库管理"
-	description="数据库占用统计、清理维护与快照备份恢复"
 	titleTooltip="查看数据库文件信息与各表数据量；可清理缓存、压缩或备份数据库。"
 	{isMobile}
 >
+	<Button
+		slot="header-actions"
+		type="button"
+		size="icon"
+		variant="outline"
+		class="h-8 w-8 cursor-pointer"
+		title="刷新数据库状态与备份"
+		aria-label="刷新数据库状态"
+		onclick={() => store.loadAll()}
+		disabled={store.loading || store.backupsLoading}
+	>
+		<RefreshCwIcon class="h-4 w-4 {store.loading || store.backupsLoading ? 'animate-spin' : ''}" />
+	</Button>
+
 	<div class="flex flex-col">
 		<div class="space-y-4 {isMobile ? 'px-4 py-4' : 'px-6 py-5'}">
 			{#if store.loading && !store.status}
@@ -54,101 +98,115 @@
 				</div>
 			{:else if store.status}
 				<!-- 1. 数据库概览与数据量 -->
-				<section class="bg-muted/20 space-y-3 rounded-xl border p-4">
-					<div class="flex items-center justify-between gap-2">
-						<div class="flex items-center gap-1.5 text-sm font-medium" data-glossary-ignore="true">
-							<DatabaseIcon class="text-muted-foreground h-4 w-4" />
-							<span>数据库状态</span>
-						</div>
-						<Button
-							type="button"
-							size="sm"
-							variant="ghost"
-							class="h-7 cursor-pointer px-2 text-xs"
-							onclick={() => store.loadStatus()}
-							disabled={store.loading}
+				<section class="space-y-3">
+					<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+						<div
+							class="bg-muted/20 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5"
 						>
-							<RefreshCwIcon class="mr-1.5 h-3.5 w-3.5 {store.loading ? 'animate-spin' : ''}" />
-							{store.loading ? '刷新中...' : '刷新'}
-						</Button>
-					</div>
-
-					<div class="grid grid-cols-3 gap-2.5">
-						<div class="bg-card rounded-lg border px-3 py-2">
-							<div class="text-muted-foreground text-[11px]" data-glossary-ignore="true">
+							<span class="text-muted-foreground text-xs" data-glossary-ignore="true">
 								主库大小
-							</div>
-							<div class="mt-0.5 text-sm font-semibold tabular-nums">
+							</span>
+							<span class="text-sm font-semibold tabular-nums">
 								{formatBytes(store.status.db_size_bytes)}
-							</div>
+							</span>
 						</div>
-						<div class="bg-card rounded-lg border px-3 py-2">
-							<div class="text-muted-foreground text-[11px]" data-glossary-ignore="true">
+						<div
+							class="bg-muted/20 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5"
+						>
+							<span class="text-muted-foreground text-xs" data-glossary-ignore="true">
 								WAL 日志
-							</div>
-							<div class="mt-0.5 text-sm font-semibold tabular-nums">
+							</span>
+							<span class="text-sm font-semibold tabular-nums">
 								{formatBytes(store.status.wal_size_bytes)}
-							</div>
+							</span>
 						</div>
-						<div class="bg-card rounded-lg border px-3 py-2">
-							<div class="text-muted-foreground text-[11px]" data-glossary-ignore="true">
+						<div
+							class="bg-muted/20 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5"
+						>
+							<span class="text-muted-foreground text-xs" data-glossary-ignore="true">
 								可回收空间
-							</div>
-							<div
-								class="mt-0.5 text-sm font-semibold tabular-nums {store.status.reclaimable_bytes >
+							</span>
+							<span
+								class="text-sm font-semibold tabular-nums {store.status.reclaimable_bytes >
 								1024 * 1024
 									? 'text-amber-500'
 									: ''}"
 							>
 								{formatBytes(store.status.reclaimable_bytes)}
-							</div>
+							</span>
 						</div>
 					</div>
 
-					<code
-						class="bg-background/70 text-muted-foreground block truncate rounded-md border px-2.5 py-1.5 font-mono text-xs"
-						title={store.status.path}
+					<!-- 文件路径（可一键复制） -->
+					<div
+						class="bg-muted/25 flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5"
 					>
-						{store.status.path}
-					</code>
+						<div class="flex min-w-0 items-center gap-2 text-xs">
+							<DatabaseIcon class="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+							<code class="text-muted-foreground truncate font-mono" title={store.status.path}>
+								{store.status.path}
+							</code>
+						</div>
+						<Button
+							type="button"
+							size="icon"
+							variant="ghost"
+							class="h-6 w-6 shrink-0 cursor-pointer"
+							title="复制路径"
+							aria-label="复制路径"
+							onclick={() => copyDbPath(store.status!.path)}
+						>
+							{#if copiedPath}
+								<CheckIcon class="h-3.5 w-3.5 text-emerald-500" />
+							{:else}
+								<CopyIcon class="h-3.5 w-3.5" />
+							{/if}
+						</Button>
+					</div>
 
 					{#if store.status.reclaimable_bytes > 1024 * 1024}
 						<div
-							class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-600 dark:text-amber-300"
+							class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-600 dark:text-amber-300"
 						>
 							可回收空间较大，可执行下方「压缩数据库」释放磁盘空间。
 						</div>
 					{/if}
 
-					<!-- 各表行数紧凑矩阵 -->
-					<div class="grid grid-cols-2 gap-1.5 pt-1 sm:grid-cols-3 lg:grid-cols-4">
-						{#each store.status.tables as stat (stat.table)}
-							<div
-								class="bg-card flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 {stat.rows ===
+					<!-- 各表数据量胶囊（默认只展示有数据的表） -->
+					<div class="flex flex-wrap items-center gap-1.5">
+						{#each visibleTables as stat (stat.table)}
+							<span
+								class="bg-card inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs {stat.rows ===
 								0
-									? 'opacity-65'
+									? 'opacity-55'
 									: ''}"
+								title={stat.table}
 							>
-								<span
-									class="text-muted-foreground truncate text-xs"
-									title={stat.table}
-									data-glossary-ignore="true"
-								>
-									{stat.label}
-								</span>
-								<span class="text-xs font-semibold tabular-nums">{stat.rows}</span>
-							</div>
+								<span class="text-muted-foreground" data-glossary-ignore="true">{stat.label}</span>
+								<span class="font-semibold tabular-nums">{stat.rows}</span>
+							</span>
 						{/each}
+						{#if emptyTableCount > 0}
+							<button
+								type="button"
+								class="text-muted-foreground hover:text-foreground cursor-pointer rounded-md border border-dashed px-2.5 py-1 text-xs transition-colors"
+								onclick={() => (showEmptyTables = !showEmptyTables)}
+							>
+								{showEmptyTables ? '收起空表' : `+${emptyTableCount} 个空表`}
+							</button>
+						{/if}
 					</div>
 				</section>
 
-				<!-- 2. 维护清理（4 项正好满行） -->
-				<section class="space-y-2">
-					<h3 class="text-sm font-medium" data-glossary-ignore="true">清理与维护</h3>
-					<div class="grid grid-cols-2 gap-2 md:grid-cols-4">
+				<!-- 2. 清理与维护（4 项紧凑横向胶囊） -->
+				<section class="space-y-2 border-t pt-4">
+					<h3 class="text-muted-foreground text-xs font-medium" data-glossary-ignore="true">
+						清理与维护
+					</h3>
+					<div class="grid grid-cols-2 gap-2 lg:grid-cols-4">
 						<button
 							type="button"
-							class="bg-card hover:bg-accent/60 flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors"
+							class="bg-muted/20 hover:bg-accent/60 flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors"
 							title="清空 image_proxy_cache 表，图片将按需重新拉取"
 							data-glossary-ignore="true"
 							onclick={() =>
@@ -158,15 +216,15 @@
 									'清空网页图片代理缓存，图片将按需重新拉取。'
 								)}
 						>
-							<TrashIcon class="text-muted-foreground h-4 w-4" />
-							<span class="mt-0.5 text-xs font-medium" data-glossary-ignore="true">
+							<ImageOffIcon class="text-muted-foreground h-4 w-4 shrink-0" />
+							<span class="truncate text-xs font-medium" data-glossary-ignore="true">
 								清理图片缓存
 							</span>
 						</button>
 
 						<button
 							type="button"
-							class="bg-card hover:bg-accent/60 flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors"
+							class="bg-muted/20 hover:bg-accent/60 flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors"
 							title="删除已完成或失败的历史任务队列记录"
 							data-glossary-ignore="true"
 							onclick={() =>
@@ -176,29 +234,29 @@
 									'删除已经完成或失败的任务队列记录（删除来源/添加来源等历史任务）。'
 								)}
 						>
-							<TrashIcon class="text-muted-foreground h-4 w-4" />
-							<span class="mt-0.5 text-xs font-medium" data-glossary-ignore="true">
+							<ListXIcon class="text-muted-foreground h-4 w-4 shrink-0" />
+							<span class="truncate text-xs font-medium" data-glossary-ignore="true">
 								清理队列历史
 							</span>
 						</button>
 
 						<button
 							type="button"
-							class="bg-card hover:bg-accent/60 flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors"
+							class="bg-muted/20 hover:bg-accent/60 flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors"
 							title="删除无主分 P 等孤立数据库记录"
 							data-glossary-ignore="true"
 							onclick={() =>
 								store.requestAction('clean_orphans', '清理孤立记录', '删除无主分P记录。', true)}
 						>
-							<TrashIcon class="text-muted-foreground h-4 w-4" />
-							<span class="mt-0.5 text-xs font-medium" data-glossary-ignore="true">
+							<EraserIcon class="text-muted-foreground h-4 w-4 shrink-0" />
+							<span class="truncate text-xs font-medium" data-glossary-ignore="true">
 								清理孤立记录
 							</span>
 						</button>
 
 						<button
 							type="button"
-							class="bg-card hover:bg-accent/60 flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors"
+							class="bg-muted/20 hover:bg-accent/60 flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors"
 							title="执行 VACUUM 回收磁盘空间（当前约 {formatBytes(
 								store.status.reclaimable_bytes
 							)}）"
@@ -210,20 +268,21 @@
 									'执行 VACUUM 回收删除数据后留下的磁盘空间，可能需要几秒到几十秒。'
 								)}
 						>
-							<HardDriveIcon class="text-muted-foreground h-4 w-4" />
-							<span class="mt-0.5 text-xs font-medium" data-glossary-ignore="true">压缩数据库</span>
+							<HardDriveIcon class="text-muted-foreground h-4 w-4 shrink-0" />
+							<span class="truncate text-xs font-medium" data-glossary-ignore="true">
+								压缩数据库
+							</span>
 						</button>
 					</div>
 				</section>
 
-				<!-- 3. 备份与恢复（备份 / 导入 / 列表一体化） -->
-				<section class="bg-muted/20 space-y-3 rounded-xl border p-4">
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div class="flex items-center gap-1.5 text-sm font-medium" data-glossary-ignore="true">
-							<ArchiveIcon class="text-muted-foreground h-4 w-4" />
-							<span>备份与恢复</span>
+				<!-- 3. 备份与恢复 -->
+				<section class="space-y-2.5 border-t pt-4">
+					<div class="flex items-center justify-between gap-2">
+						<div class="text-muted-foreground text-xs font-medium" data-glossary-ignore="true">
+							备份与恢复
 						</div>
-						<div class="flex flex-wrap items-center gap-1.5">
+						<div class="flex items-center gap-1.5">
 							<input
 								bind:this={importFileInput}
 								type="file"
@@ -233,10 +292,11 @@
 							/>
 							<Button
 								type="button"
-								size="sm"
+								size="icon"
 								variant="default"
-								class="h-7 cursor-pointer px-2.5 text-xs"
-								title="使用 VACUUM INTO 生成完整快照，不锁库"
+								class="h-8 w-8 cursor-pointer"
+								title="立即备份（使用 VACUUM INTO 生成完整快照，不锁库）"
+								aria-label="立即备份"
 								onclick={() =>
 									store.requestAction(
 										'backup',
@@ -244,39 +304,27 @@
 										'生成一份完整数据库快照到配置目录（data-backup-时间戳.sqlite），不影响当前运行。'
 									)}
 							>
-								<ArchiveIcon class="mr-1.5 h-3.5 w-3.5" />
-								立即备份
+								<ArchiveIcon class="h-4 w-4" />
 							</Button>
 							<Button
 								type="button"
-								size="sm"
+								size="icon"
 								variant="outline"
-								class="h-7 cursor-pointer px-2.5 text-xs"
-								title="导入其他设备导出的 .sqlite / .db 备份文件并恢复"
+								class="h-8 w-8 cursor-pointer"
+								title="导入备份（.sqlite / .db）"
+								aria-label="导入备份"
 								onclick={selectImportFile}
 							>
-								<UploadIcon class="mr-1.5 h-3.5 w-3.5" />
-								导入备份
-							</Button>
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								class="h-7 w-7 cursor-pointer p-0"
-								title="刷新备份列表"
-								onclick={() => store.loadBackups()}
-								disabled={store.backupsLoading}
-							>
-								<RefreshCwIcon class="h-3.5 w-3.5 {store.backupsLoading ? 'animate-spin' : ''}" />
+								<UploadIcon class="h-4 w-4" />
 							</Button>
 						</div>
 					</div>
 
 					{#if store.backups.length === 0}
 						<div
-							class="text-muted-foreground rounded-lg border border-dashed py-5 text-center text-xs"
+							class="text-muted-foreground rounded-lg border border-dashed py-4 text-center text-xs"
 						>
-							暂无备份，点击「立即备份」生成快照或「导入备份」上传 .sqlite 文件。
+							暂无备份快照
 						</div>
 					{:else}
 						<div class="bg-card divide-y overflow-hidden rounded-lg border">
@@ -297,12 +345,14 @@
 									</div>
 									<Button
 										type="button"
-										size="sm"
+										size="icon"
 										variant="outline"
-										class="text-destructive border-destructive/40 hover:bg-destructive/10 h-7 shrink-0 cursor-pointer px-2.5 text-xs"
+										class="text-destructive border-destructive/40 hover:bg-destructive/10 h-7 w-7 shrink-0 cursor-pointer"
+										title="从此备份恢复"
+										aria-label="从此备份恢复"
 										onclick={() => store.confirmRestore(backup)}
 									>
-										恢复
+										<RotateCcwIcon class="h-3.5 w-3.5" />
 									</Button>
 								</div>
 							{/each}

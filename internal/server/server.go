@@ -69,8 +69,6 @@ func NewWithNetwork(cfg config.Config, db *database.DB, logger *slog.Logger, log
 	r.Use(gin.Recovery(), s.cors(), s.requestLogger(), s.authenticate())
 	r.PUT("/api/credential", s.updateBiliCredential)
 	r.POST("/api/credential/test-refresh", s.testCredentialRefresh)
-	r.POST("/api/ai-rename/clear-cache", s.clearAIHistory)
-	r.POST("/api/ai-rename/clear-cache/:param/:param", s.clearAIHistory)
 	r.GET("/api/auth/current-user", s.biliCurrentUser)
 	r.POST("/api/auth/clear-credential", s.clearBiliCredential)
 	r.POST("/api/auth/qr/generate", s.generateBiliQR)
@@ -90,22 +88,10 @@ func NewWithNetwork(cfg config.Config, db *database.DB, logger *slog.Logger, log
 	r.HEAD("/api/proxy/image", s.proxyImage)
 	r.GET("/api/logs", s.logsHistory)
 	r.GET("/api/logs/stream", s.logsStream)
-	r.GET("/api/logs/files", s.logFiles)
-	r.GET("/api/logs/download", s.downloadLogFile)
-	r.GET("/api/config/item/:param", s.getSetting)
-	r.PUT("/api/config/item/:param", s.setSetting)
-	r.POST("/api/config/batch", s.setSettings)
-	r.GET("/api/config/history", s.settingHistory)
 	r.GET("/api/config/notification", s.getNotificationConfig)
 	r.POST("/api/config/notification", s.updateNotificationConfig)
 	r.GET("/api/notification/status", s.notificationStatus)
 	r.POST("/api/notification/test", s.testNotification)
-	r.GET("/api/config/migration/status", s.configMigrationStatus)
-	r.POST("/api/config/migrate", s.migrateConfig)
-	r.POST("/api/config/validate", s.validateConfig)
-	r.POST("/api/config/reload", s.reloadConfig(false))
-	r.POST("/api/reload-config", s.reloadConfig(true))
-	r.GET("/api/config/hot-reload/status", s.configReloadStatus)
 	r.GET("/api/config", s.getConfig)
 	r.POST("/api/config/name-preview", s.previewFilenameTemplates)
 	r.PUT("/api/config", s.updateConfig)
@@ -143,7 +129,6 @@ func NewWithNetwork(cfg config.Config, db *database.DB, logger *slog.Logger, log
 	r.POST("/api/validate-regex", s.validateFavoriteRegex)
 	r.GET("/api/video-sources/:param/:param/keyword-filters", s.getFavoritePolicy)
 	r.POST("/api/pages/:param/download", s.queuePageDownload)
-	r.GET("/api/pages/:param/subtitles", s.pageSubtitles)
 	r.POST("/api/pages/:param/refresh-danmaku", s.refreshDanmaku(false))
 	r.POST("/api/videos/:param/refresh-danmaku", s.refreshDanmaku(true))
 	r.GET("/api/downloads/progress", s.downloadsProgress)
@@ -155,20 +140,10 @@ func NewWithNetwork(cfg config.Config, db *database.DB, logger *slog.Logger, log
 	r.GET("/api/videos/:param", s.videoDetail)
 	r.DELETE("/api/videos/:param", s.deleteVideo)
 	r.POST("/api/videos/:param/reset", s.resetVideo)
-	r.POST("/api/videos/:param/update-status", s.updateVideoStatus)
 	r.POST("/api/videos/reset-all", s.resetVideos)
-	r.POST("/api/videos/reset-specific-tasks", s.resetSpecificTasks)
-	r.GET("/api/videos/:param/play-info", s.videoPlayInfo)
-	r.GET("/api/videos/:param/subtitles/:language", s.videoSubtitle)
 	r.GET("/api/videos/:param/bvid", s.videoBVID)
 	r.GET("/api/videos/:param/cover", s.videoCover)
 	r.HEAD("/api/videos/:param/cover", s.videoCover)
-	r.GET("/api/videos/proxy-stream", s.proxyVideoStream)
-	r.HEAD("/api/videos/proxy-stream", s.proxyVideoStream)
-	r.GET("/api/videos/stream/:param", s.videoStream)
-	r.HEAD("/api/videos/stream/:param", s.videoStream)
-	r.GET("/api-docs/", s.apiDocumentation)
-	r.GET("/api-docs/openapi.json", s.apiDocument)
 	r.NoRoute(s.serveFallback)
 	s.router = r
 	return s
@@ -284,7 +259,6 @@ func isEventSourcePath(p string) bool {
 func isPublicPath(p string) bool {
 	for _, prefix := range []string{
 		"/api/health", "/api/proxy/image", "/api/setup/check", "/api/setup/auth-token",
-		"/api/videos/stream", "/api/videos/proxy-stream",
 	} {
 		if strings.HasPrefix(p, prefix) {
 			return true

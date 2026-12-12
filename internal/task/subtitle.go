@@ -64,9 +64,6 @@ func writeSubtitleTracks(ctx context.Context, page database.DownloadPage, tracks
 	byLanguage := make(map[string][]subtitleCue)
 	for _, track := range tracks {
 		cues := cleanSubtitleCues(track.Cues)
-		if page.ChapterEndMS > 0 {
-			cues = cropSubtitleCues(cues, page.ChapterStartMS, page.ChapterEndMS)
-		}
 		if len(cues) == 0 {
 			continue
 		}

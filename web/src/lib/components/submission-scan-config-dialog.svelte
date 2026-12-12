@@ -4,6 +4,10 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 	import { Switch } from '$lib/components/ui/switch';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import SaveIcon from '@lucide/svelte/icons/save';
+	import XIcon from '@lucide/svelte/icons/x';
 
 	export let open = false;
 	export let batchSize = '0';
@@ -17,58 +21,99 @@
 
 <!-- 扫描策略设置弹窗 -->
 <AlertDialog.Root bind:open>
-	<AlertDialog.Content class="max-w-2xl">
+	<AlertDialog.Content class="max-w-md">
 		<AlertDialog.Header>
-			<AlertDialog.Title title="配置合集、收藏夹和UP主投稿源的扫描优化策略">
-				扫描策略设置
-			</AlertDialog.Title>
-			<AlertDialog.Description>
-				分批扫描覆盖合集、收藏夹和UP主投稿源；自适应会对长期无更新的源自动降频，减少风控概率。
+			<AlertDialog.Title>扫描策略设置</AlertDialog.Title>
+			<AlertDialog.Description class="text-xs">
+				覆盖合集、收藏夹与 UP 主投稿源，合理分批与降频可降低风控概率。
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 
-		<div class="mt-3 grid gap-4 md:grid-cols-3">
-			<div class="space-y-1">
-				<Label>每轮扫描数量</Label>
-				<Input type="number" min="0" step="1" disabled={loading || saving} bind:value={batchSize} />
-				<div class="text-muted-foreground text-xs">
-					0 表示不限制；统计合集、收藏夹和投稿源总数。源多时建议从 20~40 开始。
-				</div>
-			</div>
-
-			<div class="flex items-center gap-3 md:pt-7">
-				<Switch disabled={loading || saving} bind:checked={adaptiveScan} />
-				<div class="space-y-0.5">
-					<Label>自适应扫描频率</Label>
-					<div class="text-muted-foreground text-xs">
-						合集、收藏夹和投稿源连续无更新时都会逐步延长扫描间隔。
-					</div>
-				</div>
-			</div>
-
-			<div class="space-y-1">
-				<Label>最大间隔（小时）</Label>
+		<div class="mt-2 space-y-4">
+			<!-- 每轮扫描数量 -->
+			<div class="space-y-1.5">
+				<Label for="scan-batch-size" class="text-xs font-medium">每轮扫描数量</Label>
 				<Input
+					id="scan-batch-size"
 					type="number"
-					min="1"
-					max="168"
+					min="0"
 					step="1"
-					disabled={!adaptiveScan || loading || saving}
-					bind:value={adaptiveMaxHours}
+					class="h-9 tabular-nums"
+					disabled={loading || saving}
+					bind:value={batchSize}
 				/>
-				<div class="text-muted-foreground text-xs">范围 1~168。</div>
+				<p class="text-muted-foreground text-xs">0 表示不限制；订阅源较多时建议设置为 20 ~ 40。</p>
+			</div>
+
+			<!-- 自适应扫描频率 -->
+			<div class="bg-muted/20 space-y-3 rounded-xl border p-3.5">
+				<label for="scan-adaptive" class="flex cursor-pointer items-center justify-between gap-3">
+					<div class="space-y-0.5">
+						<div class="text-sm font-medium">自适应扫描频率</div>
+						<p class="text-muted-foreground text-xs">连续无更新的源自动逐步延长扫描间隔</p>
+					</div>
+					<Switch id="scan-adaptive" disabled={loading || saving} bind:checked={adaptiveScan} />
+				</label>
+
+				{#if adaptiveScan}
+					<div class="space-y-1.5 border-t pt-3">
+						<div class="flex items-center justify-between gap-3">
+							<Label for="scan-max-hours" class="text-muted-foreground text-xs">
+								最大间隔（小时）
+							</Label>
+							<Input
+								id="scan-max-hours"
+								type="number"
+								min="1"
+								max="168"
+								step="1"
+								class="h-8 w-24 text-center tabular-nums"
+								disabled={loading || saving}
+								bind:value={adaptiveMaxHours}
+							/>
+						</div>
+						<p class="text-muted-foreground text-[11px]">范围 1 ~ 168 小时（最长 7 天）。</p>
+					</div>
+				{/if}
 			</div>
 		</div>
 
-		<AlertDialog.Footer class="mt-4">
-			<Button size="sm" variant="outline" disabled={loading || saving} onclick={onReload}>
-				刷新
+		<AlertDialog.Footer class="mt-4 flex-row justify-end gap-1.5">
+			<Button
+				size="icon"
+				variant="outline"
+				class="h-9 w-9 cursor-pointer"
+				disabled={loading || saving}
+				title="重新读取当前配置"
+				aria-label="刷新"
+				onclick={onReload}
+			>
+				<RefreshCwIcon class="h-4 w-4 {loading ? 'animate-spin' : ''}" />
 			</Button>
-			<Button size="sm" variant="outline" disabled={saving} onclick={() => (open = false)}>
-				关闭
+			<Button
+				size="icon"
+				variant="outline"
+				class="h-9 w-9 cursor-pointer"
+				disabled={saving}
+				title="关闭"
+				aria-label="关闭"
+				onclick={() => (open = false)}
+			>
+				<XIcon class="h-4 w-4" />
 			</Button>
-			<Button size="sm" disabled={loading || saving} onclick={onSave}>
-				{saving ? '保存中…' : '保存'}
+			<Button
+				size="icon"
+				class="h-9 w-9 cursor-pointer"
+				disabled={loading || saving}
+				title={saving ? '保存中…' : '保存扫描策略'}
+				aria-label="保存"
+				onclick={onSave}
+			>
+				{#if saving}
+					<LoaderCircleIcon class="h-4 w-4 animate-spin" />
+				{:else}
+					<SaveIcon class="h-4 w-4" />
+				{/if}
 			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

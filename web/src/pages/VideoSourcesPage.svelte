@@ -3,7 +3,6 @@
 	import { Card, CardContent } from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
-	import { CustomSelect } from '$lib/components/ui/select';
 	import { setBreadcrumb } from '$lib/stores/breadcrumb';
 	import { toast } from 'svelte-sonner';
 	import api from '$lib/api';
@@ -22,6 +21,7 @@
 	import KeywordFilterDialog from '$lib/components/keyword-filter-dialog.svelte';
 	import SubmissionScanConfigDialog from '$lib/components/submission-scan-config-dialog.svelte';
 	import SourceFilterOptionDialog from '$lib/components/source-filter-option-dialog.svelte';
+	import SourceSettingsDialog from '$lib/components/source-settings-dialog.svelte';
 	import VideoSourceStatusBadges from '$lib/components/video-source-status-badges.svelte';
 	import Loading from '$lib/components/ui/Loading.svelte';
 	import SelectAllButton from '$lib/components/select-all-button.svelte';
@@ -36,28 +36,16 @@
 	} from '$lib/types';
 
 	// 图标导入
+	import FolderIcon from '@lucide/svelte/icons/folder';
+	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import PowerIcon from '@lucide/svelte/icons/power';
-	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
-	import TrashIcon from '@lucide/svelte/icons/trash-2';
-	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
-	import ListVideoIcon from '@lucide/svelte/icons/list-video';
-	import FilterIcon from '@lucide/svelte/icons/filter';
-	import MusicIcon from '@lucide/svelte/icons/music';
-	import FileAudioIcon from '@lucide/svelte/icons/file-audio';
-	import FolderSyncIcon from '@lucide/svelte/icons/folder-sync';
-	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
-	import ImageIcon from '@lucide/svelte/icons/image';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import MessageSquareTextIcon from '@lucide/svelte/icons/message-square-text';
-	import SubtitlesIcon from '@lucide/svelte/icons/subtitles';
-	import LanguagesIcon from '@lucide/svelte/icons/languages';
-	import ActivityIcon from '@lucide/svelte/icons/activity';
-	import BatteryChargingIcon from '@lucide/svelte/icons/battery-charging';
-	import HistoryIcon from '@lucide/svelte/icons/history';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { goto, resolve } from '$lib/router';
-	import { formatCompactTimestampOrFallback } from '$lib/utils/timezone';
+	import { formatTimestampOrFallback } from '$lib/utils/timezone';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	const DEFAULT_AI_SUBTITLE_LANGUAGE = 'zh-CN';
@@ -170,7 +158,11 @@
 
 	function formatLatestVideoTime(value: string | null | undefined): string {
 		const normalized = normalizeBeijingDateTime(value);
-		return formatCompactTimestampOrFallback(normalized, 'Asia/Shanghai', value ?? '-');
+		if (!normalized) return '-';
+		return formatTimestampOrFallback(normalized, 'Asia/Shanghai', 'datetime', value ?? '-').slice(
+			0,
+			16
+		);
 	}
 
 	function getLatestVideoAgeDays(value: string | null | undefined): number | null {
@@ -564,31 +556,18 @@
 		);
 	}
 
-	// 切换分章下载设置
-	async function handleToggleSplitChaptersAfterDownload(
-		sourceType: string,
-		sourceId: number,
-		currentSplitChaptersAfterDownload: boolean
-	) {
-		const newSplitChaptersAfterDownload = !currentSplitChaptersAfterDownload;
-		await updateAndApply(
-			() =>
-				api.updateVideoSourceDownloadOptions(sourceType, sourceId, {
-					split_chapters_after_download: newSplitChaptersAfterDownload
-				}),
-			{
-				successToast: () => ({
-					title: '设置更新成功',
-					description: newSplitChaptersAfterDownload ? '已启用分章下载' : '已禁用分章下载'
-				}),
-				applyLocalUpdate: (data) => {
-					updateSourceInStore(sourceType, sourceId, (source) => ({
-						...source,
-						split_chapters_after_download: data.split_chapters_after_download
-					}));
-				}
-			}
-		);
+	let settingsDialogOpen = false;
+	let settingsTarget: { type: VideoSourceType; id: number } | null = null;
+	$: activeSettingsSource =
+		settingsTarget && $videoSourceStore
+			? (($videoSourceStore[settingsTarget.type] as VideoSource[] | undefined)?.find(
+					(item) => item.id === settingsTarget?.id
+				) ?? null)
+			: null;
+
+	function openSourceSettings(sourceType: VideoSourceType, sourceId: number) {
+		settingsTarget = { type: sourceType, id: sourceId };
+		settingsDialogOpen = true;
 	}
 
 	// 切换充电视频媒体下载设置
@@ -951,18 +930,6 @@
 		dialogs.keywordFilterOpen = true;
 	}
 
-	function hasSourceKeywordFilters(source: VideoSource) {
-		return (
-			(source.keyword_filters?.length ?? 0) > 0 ||
-			(source.blacklist_keywords?.length ?? 0) > 0 ||
-			(source.whitelist_keywords?.length ?? 0) > 0 ||
-			source.min_duration_seconds !== undefined ||
-			source.max_duration_seconds !== undefined ||
-			!!source.published_after ||
-			!!source.published_before
-		);
-	}
-
 	// 关键词保存成功
 	function handleKeywordFilterSave(
 		event: CustomEvent<{
@@ -1045,25 +1012,26 @@
 				<span>最大间隔 {scanConfig.adaptiveMaxHours || '24'} 小时</span>
 			{/if}
 		</div>
-		<div class="flex items-center gap-2 {isMobileQuery.current ? 'w-full' : ''}">
+		<div class="flex shrink-0 items-center gap-1.5">
 			<Button
-				size="sm"
+				size="icon"
 				variant="outline"
 				disabled={scanConfig.saving}
 				onclick={() => scanConfig.open()}
-				class={isMobileQuery.current ? 'flex-1' : ''}
-				title="配置分批扫描与自适应降频策略"
+				class="h-9 w-9 cursor-pointer"
+				title="扫描策略设置（分批扫描与自适应降频）"
+				aria-label="扫描策略设置"
 			>
-				扫描设置
+				<SlidersHorizontalIcon class="h-4 w-4" />
 			</Button>
 			<Button
-				size="sm"
+				size="icon"
 				onclick={navigateToAddSource}
-				class="flex items-center gap-1.5 {isMobileQuery.current ? 'flex-1' : ''}"
-				title="添加新的视频源"
+				class="h-9 w-9 cursor-pointer"
+				title="添加视频源"
+				aria-label="添加视频源"
 			>
 				<PlusIcon class="h-4 w-4" />
-				添加视频源
 			</Button>
 		</div>
 	</div>
@@ -1074,35 +1042,58 @@
 		{:else}
 			<Card class="gap-0 overflow-hidden py-0">
 				<div
-					class="bg-muted/30 flex items-center gap-1 overflow-x-auto border-b px-3 py-2"
-					role="tablist"
-					aria-label="视频源分类"
+					class="bg-muted/30 flex items-center justify-between gap-2 overflow-x-auto border-b px-3 py-2"
 				>
-					{#each sourceEntries as [tabKey, tabConfig] (tabKey)}
-						{@const count = $videoSourceStore?.[tabConfig.type]?.length ?? 0}
-						{@const isActive = activeTab === tabKey}
-						<button
-							type="button"
-							role="tab"
-							aria-selected={isActive}
-							onclick={() => selectTab(tabKey)}
-							class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors {isActive
-								? 'bg-background text-foreground ring-border shadow-xs ring-1'
-								: 'text-muted-foreground hover:bg-background/60 hover:text-foreground'}"
-						>
-							<tabConfig.icon class="h-4 w-4" />
-							<span>{tabConfig.title}</span>
-							<span
-								class="rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums {isActive
-									? 'bg-primary/15 text-primary'
-									: count > 0
-										? 'bg-muted text-foreground'
-										: 'bg-muted/70 text-muted-foreground'}"
+					<div class="flex items-center gap-1" role="tablist" aria-label="视频源分类">
+						{#each sourceEntries as [tabKey, tabConfig] (tabKey)}
+							{@const count = $videoSourceStore?.[tabConfig.type]?.length ?? 0}
+							{@const isActive = activeTab === tabKey}
+							<button
+								type="button"
+								role="tab"
+								aria-selected={isActive}
+								onclick={() => selectTab(tabKey)}
+								class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors {isActive
+									? 'bg-background text-foreground ring-border shadow-xs ring-1'
+									: 'text-muted-foreground hover:bg-background/60 hover:text-foreground'}"
 							>
-								{count}
-							</span>
-						</button>
-					{/each}
+								<tabConfig.icon class="h-4 w-4" />
+								<span>{tabConfig.title}</span>
+								<span
+									class="rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums {isActive
+										? 'bg-primary/15 text-primary'
+										: count > 0
+											? 'bg-muted text-foreground'
+											: 'bg-muted/70 text-muted-foreground'}"
+								>
+									{count}
+								</span>
+							</button>
+						{/each}
+					</div>
+
+					{#if activeEntry}
+						{@const [tabSectionKey, tabSectionCfg] = activeEntry}
+						{@const tabSources = getSourcesForSection(tabSectionCfg)}
+						{@const inBulkMode = bulk.modeSections[tabSectionKey] === true}
+						{#if tabSources.length > 1 || inBulkMode}
+							<Button
+								size="icon"
+								variant={inBulkMode ? 'secondary' : 'ghost'}
+								class="h-8 w-8 shrink-0 cursor-pointer"
+								disabled={bulk.updating}
+								title={inBulkMode ? '退出批量操作' : '批量启用/禁用'}
+								aria-label={inBulkMode ? '退出批量操作' : '批量操作'}
+								onclick={() => bulk.toggleBulkMode(tabSectionKey)}
+							>
+								{#if inBulkMode}
+									<XIcon class="h-4 w-4" />
+								{:else}
+									<ListChecksIcon class="h-4 w-4" />
+								{/if}
+							</Button>
+						{/if}
+					{/if}
 				</div>
 
 				{#if activeEntry}
@@ -1113,34 +1104,24 @@
 							{@const bulkMode = bulk.modeSections[sourceKey] === true}
 							{@const selectedSet = bulk.selectedIds[sourceKey] ?? new SvelteSet<number>()}
 
-							<div
-								class="mb-3 flex flex-wrap items-center gap-2 {isMobileQuery.current
-									? 'justify-between'
-									: ''}"
-							>
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={bulk.updating}
-									onclick={() => bulk.toggleBulkMode(sourceKey)}
+							{#if bulkMode}
+								<div
+									class="bg-muted/30 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2"
 								>
-									{bulkMode ? '退出批量' : '批量操作'}
-								</Button>
-
-								{#if bulkMode}
-									<span class="text-muted-foreground text-sm">
+									<span class="text-muted-foreground text-xs tabular-nums">
 										已选 {selectedSet.size} / {sources.length}
 									</span>
 
-									<div class="ml-auto flex flex-wrap items-center gap-2">
+									<div class="flex flex-wrap items-center gap-1.5">
 										<SelectAllButton
 											disabled={bulk.updating}
 											onclick={() => bulk.selectAll(sourceKey, sources)}
-											className="text-sm"
+											className="text-xs h-7"
 										/>
 										<Button
 											size="sm"
 											variant="outline"
+											class="h-7 text-xs"
 											disabled={bulk.updating || selectedSet.size === 0}
 											onclick={() => bulk.clearAll(sourceKey)}
 										>
@@ -1148,6 +1129,7 @@
 										</Button>
 										<Button
 											size="sm"
+											class="h-7 text-xs"
 											disabled={bulk.updating || selectedSet.size === 0}
 											onclick={() => bulk.setEnabled(sourceKey, sourceConfig.type, true)}
 										>
@@ -1156,21 +1138,22 @@
 										<Button
 											size="sm"
 											variant="secondary"
+											class="h-7 text-xs"
 											disabled={bulk.updating || selectedSet.size === 0}
 											onclick={() => bulk.setEnabled(sourceKey, sourceConfig.type, false)}
 										>
 											批量禁用
 										</Button>
 									</div>
-								{/if}
-							</div>
+								</div>
+							{/if}
 
-							<div class="space-y-3">
+							<div class="space-y-2.5">
 								{#each sources as source (source.id)}
 									<div
-										class="flex {isMobileQuery.current
+										class="hover:bg-muted/20 flex {isMobileQuery.current
 											? 'flex-col gap-3'
-											: 'flex-row items-center justify-between gap-3'} rounded-lg border p-3"
+											: 'flex-row items-center justify-between gap-4'} rounded-xl border px-4 py-3 transition-colors"
 									>
 										{#if bulkMode}
 											<label class="flex items-center {isMobileQuery.current ? 'self-start' : ''}">
@@ -1179,49 +1162,55 @@
 													checked={selectedSet.has(source.id)}
 													disabled={bulk.updating}
 													onchange={() => bulk.toggleSelect(sourceKey, source.id)}
-													class="h-4 w-4 rounded border-gray-300"
+													class="h-4 w-4 rounded"
 												/>
 											</label>
 										{/if}
-										<div class="min-w-0 flex-1">
-											<div
-												class="flex {isMobileQuery.current
-													? 'flex-col gap-2'
-													: 'flex-row items-center gap-2'} mb-1"
-											>
-												<span class="truncate font-medium">{source.name}</span>
+										<div class="min-w-0 flex-1 space-y-1.5">
+											<!-- 第 1 行：名称 + 语义状态 + 最新视频时间 -->
+											<div class="flex flex-wrap items-center gap-2">
+												<span class="truncate text-sm font-semibold">{source.name}</span>
 												<Badge
 													variant={source.enabled ? 'default' : 'secondary'}
-													class="w-fit text-xs"
+													class="h-5 px-1.5 text-[11px] {source.enabled
+														? 'bg-emerald-600 text-white hover:bg-emerald-600'
+														: ''}"
 												>
 													{source.enabled ? '已启用' : '已禁用'}
 												</Badge>
+												{#if source.latest_row_at && normalizeBeijingDateTime(source.latest_row_at)}
+													<Badge
+														variant="outline"
+														class="h-5 px-1.5 text-[11px] font-normal tabular-nums {getLatestVideoTimeBadgeClass(
+															source.latest_row_at
+														)}"
+														title="最新发现视频的发布时间（7 天内绿 / 30 天内黄 / 30 天以上红）"
+													>
+														最新 {formatLatestVideoTime(source.latest_row_at)}
+													</Badge>
+												{/if}
 											</div>
-											<div class="text-muted-foreground truncate text-sm" title={source.path}>
-												{source.path || '未设置路径'}
-											</div>
+
+											<!-- 第 2 行：保存路径 + 源 ID（合并为一行紧凑元数据） -->
 											<div
-												class="text-muted-foreground mt-1 flex items-center gap-2 text-xs"
-												title="该视频源当前已发现的最新一条视频发布时间。最近 7 天内为绿色，8 到 30 天为黄色，31 天及以上为红色，可用于判断这个源最近是否还有更新"
+												class="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
 											>
-												<span>最新视频时间：</span>
-												<Badge
-													variant="outline"
-													class={getLatestVideoTimeBadgeClass(source.latest_row_at)}
+												<span
+													class="flex max-w-md items-center gap-1 truncate font-mono"
+													title={source.path}
 												>
-													{formatLatestVideoTime(source.latest_row_at)}
-												</Badge>
-											</div>
-											<!-- 显示对应类型的ID -->
-											<div class="text-muted-foreground mt-1 text-xs">
+													<FolderIcon class="h-3.5 w-3.5 shrink-0 opacity-70" />
+													<span class="truncate">{source.path || '未设置路径'}</span>
+												</span>
 												{#if sourceConfig.type === 'favorite' && source.f_id}
-													收藏夹ID: {source.f_id}
+													<span class="tabular-nums">FID {source.f_id}</span>
 												{:else if sourceConfig.type === 'collection' && source.s_id}
-													合集ID: {source.s_id}
-													{#if source.m_id}
-														| UP主ID: {source.m_id}{/if}
+													<span class="tabular-nums">
+														合集 {source.s_id}{#if source.m_id}
+															· UID {source.m_id}{/if}
+													</span>
 												{:else if sourceConfig.type === 'submission' && source.upper_id}
-													UP主ID: {source.upper_id}
+													<span class="tabular-nums">UID {source.upper_id}</span>
 													{#if source.selected_videos}
 														{@const selectedCount = (() => {
 															try {
@@ -1231,31 +1220,32 @@
 															}
 														})()}
 														{#if selectedCount > 0}
-															<span class="ml-2 text-purple-600"
-																>| 已选 {selectedCount} 个历史投稿</span
-															>
+															<span class="text-primary">已选 {selectedCount} 个历史投稿</span>
 														{/if}
 													{/if}
 												{:else if sourceConfig.type === 'bangumi' || sourceConfig.type === 'pugv'}
-													{#if source.season_id}<span class="block"
-															>{sourceConfig.type === 'pugv' ? '课程ID' : '主季度ID'}: {source.season_id}</span
-														>{/if}
-													{#if source.selected_seasons?.length}
-														<span class="block"
-															>已选季度ID: {source.selected_seasons.join(', ')}</span
-														>
+													{#if source.season_id}
+														<span class="tabular-nums">
+															{sourceConfig.type === 'pugv' ? '课程' : '季度'}
+															{source.season_id}
+														</span>
 													{/if}
-													{#if source.media_id}<span class="block">Media ID: {source.media_id}</span
-														>{/if}
-												{:else if sourceConfig.type === 'watch_later'}
-													稍后再看 (无特定ID)
+													{#if source.selected_seasons?.length}
+														<span class="tabular-nums">
+															已选季度 {source.selected_seasons.join(', ')}
+														</span>
+													{/if}
+													{#if source.media_id}
+														<span class="tabular-nums">Media {source.media_id}</span>
+													{/if}
 												{/if}
 											</div>
-											<!-- 扫描/过滤/下载选项状态展示 -->
+
+											<!-- 第 3 行：状态徽章 -->
 											<VideoSourceStatusBadges {source} {getAiSubtitleLanguageLabel} />
 										</div>
 
-										<div class="flex flex-wrap items-center justify-end gap-1 sm:ml-4">
+										<div class="flex shrink-0 items-center justify-end gap-1 sm:ml-4">
 											<!-- 启用/禁用 -->
 											<Button
 												size="sm"
@@ -1275,373 +1265,16 @@
 												/>
 											</Button>
 
-											<!-- 选择历史投稿（仅投稿类型显示） -->
-											{#if sourceConfig.type === 'submission'}
-												<Button
-													size="sm"
-													variant="ghost"
-													onclick={() =>
-														handleSelectSubmissionVideos(
-															source.id,
-															source.upper_id,
-															source.name,
-															source.selected_videos
-														)}
-													title="选择历史投稿"
-													class="h-8 w-8 p-0"
-												>
-													<ListVideoIcon class="h-4 w-4 text-purple-600" />
-												</Button>
-
-												<Button
-													size="sm"
-													variant="ghost"
-													onclick={() =>
-														handleToggleDynamicApi(source.id, source.use_dynamic_api ?? false)}
-													title="只有使用动态API才能拉取到动态视频，但该接口不提供分页参数，每次请求只能拉取12条视频。这会一定程度上增加请求次数，用户可根据实际情况酌情选择，推荐仅在UP主有较多动态视频时开启。"
-													class="h-8 w-8 p-0"
-												>
-													<ActivityIcon
-														class="h-4 w-4 {source.use_dynamic_api
-															? 'text-blue-600'
-															: 'text-gray-400'}"
-													/>
-												</Button>
-											{/if}
-
-											{#if true}
-												<Button
-													size="sm"
-													variant="ghost"
-													onclick={() =>
-														handleToggleDownloadChargeVideos(
-															sourceConfig.type,
-															source.id,
-															source.download_charge_videos ?? true
-														)}
-													title={source.download_charge_videos !== false
-														? '禁用充电视频下载'
-														: '启用充电视频下载'}
-													class="h-8 w-8 p-0"
-												>
-													<BatteryChargingIcon
-														class="h-4 w-4 {source.download_charge_videos !== false
-															? 'text-pink-600'
-															: 'text-gray-400'}"
-													/>
-												</Button>
-
-												{#if sourceConfig.type !== 'bangumi' && sourceConfig.type !== 'pugv'}
-													<Button
-														size="sm"
-														variant="ghost"
-														onclick={() => handleRetryChargeVideos(sourceConfig.type, source.id)}
-														disabled={retryingChargeVideoSources.has(
-															`${sourceConfig.type}:${source.id}`
-														)}
-														title="重试充电视频"
-														class="h-8 w-8 p-0"
-													>
-														<BatteryChargingIcon
-															class="h-4 w-4 {retryingChargeVideoSources.has(
-																`${sourceConfig.type}:${source.id}`
-															)
-																? 'text-gray-400'
-																: 'text-pink-600'}"
-														/>
-													</Button>
-												{/if}
-											{/if}
-
-											<!-- 重设路径 -->
+											<!-- 源设置（收纳所有下载/扫描/过滤选项） -->
 											<Button
 												size="sm"
 												variant="ghost"
-												onclick={() =>
-													handleResetPath(sourceConfig.type, source.id, source.name, source.path)}
-												title="重设路径"
+												onclick={() => openSourceSettings(sourceConfig.type, source.id)}
+												title="源设置"
 												class="h-8 w-8 p-0"
 											>
-												<FolderOpenIcon class="h-4 w-4 text-orange-600" />
+												<SettingsIcon class="text-muted-foreground h-4 w-4" />
 											</Button>
-
-											<!-- 扫描删除视频设置 -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleToggleScanDeleted(
-														sourceConfig.type,
-														source.id,
-														source.scan_deleted_videos
-													)}
-												title={source.scan_deleted_videos
-													? '关闭持续扫描已删除'
-													: '持续启用扫描已删除'}
-												class="h-8 w-8 p-0"
-											>
-												<RotateCcwIcon
-													class="h-4 w-4 {source.scan_deleted_videos
-														? 'text-blue-600'
-														: 'text-gray-400'}"
-												/>
-											</Button>
-
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleToggleScanDeletedOnce(
-														sourceConfig.type,
-														source.id,
-														source.scan_deleted_videos_once
-													)}
-												title={source.scan_deleted_videos_once
-													? '取消本轮扫描已删除'
-													: '本轮扫描已删除一次'}
-												class="h-8 w-8 p-0"
-											>
-												<HistoryIcon
-													class="h-4 w-4 {source.scan_deleted_videos_once
-														? 'text-orange-600'
-														: 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- 源级流过滤/码率设置 -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() => filterOptionStore.open(sourceConfig.type, source)}
-												title={source.filter_option ? '编辑源级码率/流过滤' : '设置源级码率/流过滤'}
-												class="h-8 w-8 p-0"
-											>
-												<SlidersHorizontalIcon
-													class="h-4 w-4 {source.filter_option ? 'text-cyan-600' : 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- 关键词过滤 -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleOpenKeywordFilter(sourceConfig.type, source.id, source.name)}
-												title="关键词过滤"
-												class="h-8 w-8 p-0"
-											>
-												<FilterIcon
-													class="h-4 w-4 {hasSourceKeywordFilters(source)
-														? 'text-purple-600'
-														: 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- 仅下载音频 -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleToggleAudioOnly(
-														sourceConfig.type,
-														source.id,
-														source.audio_only ?? false
-													)}
-												title={source.audio_only ? '禁用仅音频模式' : '启用仅音频模式'}
-												class="h-8 w-8 p-0"
-											>
-												<MusicIcon
-													class="h-4 w-4 {source.audio_only ? 'text-amber-600' : 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- 仅保留M4A（仅在音频模式开启时显示） -->
-											{#if source.audio_only}
-												<Button
-													size="sm"
-													variant="ghost"
-													onclick={() =>
-														handleToggleAudioOnlyM4aOnly(
-															sourceConfig.type,
-															source.id,
-															source.audio_only_m4a_only ?? false
-														)}
-													title={source.audio_only_m4a_only ? '禁用仅M4A模式' : '启用仅M4A模式'}
-													class="h-8 w-8 p-0"
-												>
-													<FileAudioIcon
-														class="h-4 w-4 {source.audio_only_m4a_only
-															? 'text-amber-500'
-															: 'text-gray-400'}"
-													/>
-												</Button>
-											{/if}
-
-											<!-- 平铺目录 -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleToggleFlatFolder(
-														sourceConfig.type,
-														source.id,
-														source.flat_folder ?? false
-													)}
-												title={source.flat_folder ? '禁用平铺目录' : '启用平铺目录'}
-												class="h-8 w-8 p-0"
-											>
-												<FolderSyncIcon
-													class="h-4 w-4 {source.flat_folder ? 'text-purple-600' : 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- 图文作品合成视频 -->
-
-											<!-- 分章下载 -->
-											{#if true}
-												<Button
-													size="sm"
-													variant="ghost"
-													onclick={() =>
-														handleToggleSplitChaptersAfterDownload(
-															sourceConfig.type,
-															source.id,
-															source.split_chapters_after_download ?? false
-														)}
-													title={source.split_chapters_after_download
-														? '禁用分章下载'
-														: '启用分章下载'}
-													class="h-8 w-8 p-0"
-												>
-													<ListTreeIcon
-														class="h-4 w-4 {source.split_chapters_after_download
-															? 'text-emerald-600'
-															: 'text-gray-400'}"
-													/>
-												</Button>
-											{/if}
-
-											<!-- 下载封面 -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleToggleDownloadCover(
-														sourceConfig.type,
-														source.id,
-														source.download_cover ?? true
-													)}
-												title={source.download_cover !== false ? '禁用封面下载' : '启用封面下载'}
-												class="h-8 w-8 p-0"
-											>
-												<ImageIcon
-													class="h-4 w-4 {source.download_cover !== false
-														? 'text-green-600'
-														: 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- 生成 NFO -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleToggleDownloadNfo(
-														sourceConfig.type,
-														source.id,
-														source.download_nfo ?? true
-													)}
-												title={source.download_nfo !== false ? '禁用 NFO 生成' : '启用 NFO 生成'}
-												class="h-8 w-8 p-0"
-											>
-												<FileTextIcon
-													class="h-4 w-4 {source.download_nfo !== false
-														? 'text-green-600'
-														: 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- 下载弹幕 -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleToggleDownloadDanmaku(
-														sourceConfig.type,
-														source.id,
-														source.download_danmaku ?? true
-													)}
-												title={source.download_danmaku !== false ? '禁用弹幕下载' : '启用弹幕下载'}
-												class="h-8 w-8 p-0"
-											>
-												<MessageSquareTextIcon
-													class="h-4 w-4 {source.download_danmaku !== false
-														? 'text-green-600'
-														: 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- 下载字幕 -->
-											<Button
-												size="sm"
-												variant="ghost"
-												onclick={() =>
-													handleToggleDownloadSubtitle(
-														sourceConfig.type,
-														source.id,
-														source.download_subtitle ?? true
-													)}
-												title={source.download_subtitle !== false ? '禁用字幕下载' : '启用字幕下载'}
-												class="h-8 w-8 p-0"
-											>
-												<SubtitlesIcon
-													class="h-4 w-4 {source.download_subtitle !== false
-														? 'text-green-600'
-														: 'text-gray-400'}"
-												/>
-											</Button>
-
-											<!-- AI 字幕 -->
-											{#if true}
-												<Button
-													size="sm"
-													variant="ghost"
-													onclick={() =>
-														handleToggleDownloadAiSubtitle(
-															sourceConfig.type,
-															source.id,
-															source.download_ai_subtitle ?? true
-														)}
-													disabled={source.download_subtitle === false}
-													title={source.download_ai_subtitle !== false
-														? '禁用 AI 字幕下载'
-														: '启用 AI 字幕下载'}
-													class="h-8 w-8 p-0"
-												>
-													<LanguagesIcon
-														class="h-4 w-4 {source.download_subtitle !== false &&
-														source.download_ai_subtitle !== false
-															? 'text-blue-600'
-															: 'text-gray-400'}"
-													/>
-												</Button>
-											{/if}
-
-											<CustomSelect
-												value={normalizeAiSubtitleLanguage(source.ai_subtitle_language)}
-												options={AI_SUBTITLE_LANGUAGE_OPTIONS}
-												disabled={source.download_subtitle === false ||
-													source.download_ai_subtitle === false}
-												title="AI 字幕优先语言，目标语言缺失时回退中文"
-												class="h-8 w-[76px] rounded-md border border-gray-200 bg-white px-1 text-xs text-gray-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-												size="sm"
-												onChange={(nextValue) =>
-													handleUpdateAiSubtitleLanguage(
-														sourceConfig.type,
-														source.id,
-														String(nextValue ?? DEFAULT_AI_SUBTITLE_LANGUAGE)
-													)}
-											/>
 
 											<!-- 删除 -->
 											<Button
@@ -1689,6 +1322,169 @@
 		{/if}
 	</div>
 </div>
+
+<!-- 统一源设置对话框 -->
+<SourceSettingsDialog
+	bind:open={settingsDialogOpen}
+	sourceType={settingsTarget?.type ?? ''}
+	source={activeSettingsSource}
+	aiSubtitleLanguageOptions={AI_SUBTITLE_LANGUAGE_OPTIONS}
+	{normalizeAiSubtitleLanguage}
+	retryingCharge={settingsTarget
+		? retryingChargeVideoSources.has(`${settingsTarget.type}:${settingsTarget.id}`)
+		: false}
+	onToggleAudioOnly={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleAudioOnly(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.audio_only ?? false
+			);
+		}
+	}}
+	onToggleAudioOnlyM4aOnly={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleAudioOnlyM4aOnly(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.audio_only_m4a_only ?? false
+			);
+		}
+	}}
+	onToggleDownloadCover={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleDownloadCover(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.download_cover ?? true
+			);
+		}
+	}}
+	onToggleDownloadNfo={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleDownloadNfo(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.download_nfo ?? true
+			);
+		}
+	}}
+	onToggleDownloadDanmaku={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleDownloadDanmaku(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.download_danmaku ?? true
+			);
+		}
+	}}
+	onToggleDownloadSubtitle={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleDownloadSubtitle(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.download_subtitle ?? true
+			);
+		}
+	}}
+	onToggleDownloadAiSubtitle={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleDownloadAiSubtitle(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.download_ai_subtitle ?? true
+			);
+		}
+	}}
+	onChangeAiSubtitleLanguage={(language) => {
+		if (settingsTarget && activeSettingsSource) {
+			handleUpdateAiSubtitleLanguage(settingsTarget.type, activeSettingsSource.id, language);
+		}
+	}}
+	onToggleFlatFolder={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleFlatFolder(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.flat_folder ?? false
+			);
+		}
+	}}
+	onToggleDownloadChargeVideos={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleDownloadChargeVideos(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.download_charge_videos ?? true
+			);
+		}
+	}}
+	onToggleDynamicApi={() => {
+		if (activeSettingsSource) {
+			handleToggleDynamicApi(
+				activeSettingsSource.id,
+				activeSettingsSource.use_dynamic_api ?? false
+			);
+		}
+	}}
+	onToggleScanDeleted={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleScanDeleted(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.scan_deleted_videos
+			);
+		}
+	}}
+	onToggleScanDeletedOnce={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleToggleScanDeletedOnce(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.scan_deleted_videos_once
+			);
+		}
+	}}
+	onOpenFilterOption={() => {
+		if (settingsTarget && activeSettingsSource) {
+			filterOptionStore.open(settingsTarget.type, activeSettingsSource);
+		}
+	}}
+	onOpenKeywordFilter={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleOpenKeywordFilter(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.name
+			);
+		}
+	}}
+	onOpenResetPath={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleResetPath(
+				settingsTarget.type,
+				activeSettingsSource.id,
+				activeSettingsSource.name,
+				activeSettingsSource.path
+			);
+		}
+	}}
+	onOpenSubmissionSelection={() => {
+		if (activeSettingsSource) {
+			handleSelectSubmissionVideos(
+				activeSettingsSource.id,
+				activeSettingsSource.upper_id,
+				activeSettingsSource.name,
+				activeSettingsSource.selected_videos
+			);
+		}
+	}}
+	onRetryChargeVideos={() => {
+		if (settingsTarget && activeSettingsSource) {
+			handleRetryChargeVideos(settingsTarget.type, activeSettingsSource.id);
+		}
+	}}
+/>
 
 <!-- B站源扫描优化弹窗 -->
 <SubmissionScanConfigDialog

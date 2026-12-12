@@ -120,38 +120,6 @@ func serveMedia(c *gin.Context, media *mediaFile, cache string) {
 	http.ServeContent(c.Writer, c.Request, media.info.Name(), media.info.ModTime(), media.file)
 }
 
-func (s *Server) videoStream(c *gin.Context) {
-	if pid, exists := c.GetQuery("pid"); exists {
-		if _, err := strconv.ParseInt(pid, 10, 32); err != nil {
-			c.String(http.StatusBadRequest, "Invalid pid")
-			return
-		}
-	}
-	record, err := s.db.VideoMedia(c.Request.Context(), c.Param("param"), true)
-	if err != nil {
-		s.mediaError(c, err)
-		return
-	}
-	local, err := openLocalMedia(s.cfg.MediaDir)
-	if err != nil {
-		s.mediaError(c, err)
-		return
-	}
-	defer local.root.Close()
-	file := local.video(record)
-	if file == nil {
-		s.mediaError(c, fs.ErrNotExist)
-		return
-	}
-	if file.info.Size() == 0 {
-		_ = file.file.Close()
-		c.Header("Cache-Control", "no-store")
-		c.String(http.StatusForbidden, "充电视频未充电")
-		return
-	}
-	serveMedia(c, file, "private, no-cache")
-}
-
 func (s *Server) mediaError(c *gin.Context, err error) {
 	c.Header("Cache-Control", "no-store")
 	switch {

@@ -22,7 +22,7 @@
 	import { QueueStore } from '$lib/stores/queue/queue.svelte';
 	import type { QueueTaskEntry, QueueTaskStatus } from '$lib/types';
 
-	type StatusFilter = 'all' | 'active' | 'processing' | 'pending' | 'failed' | 'completed';
+	type StatusFilter = 'all' | 'processing' | 'pending' | 'failed' | 'completed';
 
 	const queue = new QueueStore();
 	let statusFilter: StatusFilter = 'all';
@@ -34,7 +34,11 @@
 	]);
 
 	function formatTime(timeString: string): string {
-		return formatTimestampOrFallback(timeString, 'Asia/Shanghai', 'datetime', timeString || '-');
+		if (!timeString) return '-';
+		const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(timeString)
+			? `${timeString.replace(' ', 'T')}Z`
+			: timeString;
+		return formatTimestampOrFallback(normalized, 'Asia/Shanghai', 'datetime', timeString);
 	}
 
 	function getTaskTypeIcon(taskType: string) {
@@ -85,10 +89,8 @@
 		return Math.min(100, Math.round((task.progress_done / task.progress_total) * 100));
 	}
 
-	$: activeCount = queue.counts.processing + queue.counts.pending;
 	$: filterOptions = [
 		{ value: 'all' as StatusFilter, label: '全部', count: queue.tasks.length },
-		{ value: 'active' as StatusFilter, label: '活跃', count: activeCount },
 		{ value: 'processing' as StatusFilter, label: '运行中', count: queue.counts.processing },
 		{ value: 'pending' as StatusFilter, label: '等待中', count: queue.counts.pending },
 		{ value: 'failed' as StatusFilter, label: '失败', count: queue.counts.failed },
@@ -97,10 +99,7 @@
 
 	$: normalizedQuery = searchQuery.trim().toLowerCase();
 	$: visibleTasks = queue.tasks.filter((task) => {
-		if (statusFilter === 'active' && task.status !== 'processing' && task.status !== 'pending') {
-			return false;
-		}
-		if (statusFilter !== 'all' && statusFilter !== 'active' && task.status !== statusFilter) {
+		if (statusFilter !== 'all' && task.status !== statusFilter) {
 			return false;
 		}
 		if (!normalizedQuery) return true;
@@ -186,7 +185,7 @@
 						type="text"
 						bind:value={searchQuery}
 						placeholder="筛选任务或报错..."
-						class="h-7 pr-7 pl-8 text-xs"
+						class="h-8 pr-7 pl-8 text-xs"
 					/>
 					{#if searchQuery}
 						<button
@@ -205,20 +204,21 @@
 				<span class="text-muted-foreground hidden items-center gap-1.5 text-xs sm:inline-flex">
 					<span
 						class="h-2 w-2 rounded-full {queue.counts.processing > 0
-							? 'animate-pulse bg-blue-500'
+							? 'bg-primary animate-pulse'
 							: 'bg-emerald-500'}"
 					></span>
 					{queue.counts.processing > 0 ? `${queue.counts.processing} 个运行中` : '空闲'}
 				</span>
 				<Button
 					variant="outline"
-					size="sm"
-					class="h-7 gap-1.5 px-2.5 text-xs"
+					size="icon"
+					class="h-8 w-8 cursor-pointer"
+					title="刷新队列"
+					aria-label="刷新队列"
 					onclick={() => queue.refresh()}
 					disabled={queue.loading}
 				>
 					<RefreshCw class="h-3.5 w-3.5 {queue.loading ? 'animate-spin' : ''}" />
-					刷新
 				</Button>
 			</div>
 		</div>
@@ -241,14 +241,15 @@
 					{#each visibleTasks as task (task.task_id)}
 						{@const meta = getStatusMeta(task.status)}
 						<div
-							class="hover:bg-muted/30 flex items-start justify-between gap-3 px-4 py-2.5 transition-colors"
+							class="hover:bg-muted/30 flex items-center justify-between gap-3 px-4 py-2.5 transition-colors"
+							title="{task.task_type} · {task.task_id}"
 						>
 							<div class="flex min-w-0 flex-1 items-start gap-2.5">
 								<svelte:component
 									this={getTaskTypeIcon(task.task_type)}
 									class="text-muted-foreground mt-0.5 h-4 w-4 shrink-0"
 								/>
-								<div class="min-w-0 flex-1 space-y-1">
+								<div class="min-w-0 flex-1 space-y-1.5">
 									<div class="flex flex-wrap items-center gap-2">
 										<span
 											class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[11px] font-medium {meta.badgeClass}"
@@ -256,6 +257,9 @@
 											{meta.label}
 										</span>
 										<span class="truncate text-sm font-medium">{task.description}</span>
+										<span class="text-muted-foreground/75 hidden font-mono text-[11px] md:inline">
+											{task.task_type}
+										</span>
 										{#if task.attempts > 1}
 											<span class="text-muted-foreground text-xs tabular-nums">
 												第 {task.attempts}{task.max_attempts > 0 ? `/${task.max_attempts}` : ''} 次尝试
@@ -282,14 +286,6 @@
 											{task.last_error}
 										</p>
 									{/if}
-
-									<div
-										class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-[11px]"
-									>
-										<span class="font-mono">{task.task_type}</span>
-										<span>·</span>
-										<span class="font-mono" title={task.task_id}>{task.task_id}</span>
-									</div>
 								</div>
 							</div>
 
@@ -303,13 +299,14 @@
 								{#if canCancel(task)}
 									<Button
 										variant="outline"
-										size="sm"
-										class="h-7 px-2 text-xs"
+										size="icon"
+										class="h-7 w-7 cursor-pointer"
+										title={queue.isCancelling(task.task_id) ? '取消中…' : '取消任务'}
+										aria-label="取消任务"
 										disabled={queue.isCancelling(task.task_id)}
 										onclick={() => queue.cancelTask(task.task_id)}
 									>
-										<X class="mr-1 h-3.5 w-3.5" />
-										{queue.isCancelling(task.task_id) ? '取消中' : '取消'}
+										<X class="h-3.5 w-3.5" />
 									</Button>
 								{/if}
 							</div>

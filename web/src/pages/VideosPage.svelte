@@ -15,6 +15,8 @@
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import FilterIcon from '@lucide/svelte/icons/filter';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { setBreadcrumb } from '$lib/stores/breadcrumb';
 	import { toast } from 'svelte-sonner';
@@ -62,16 +64,22 @@
 	let resettingAll = false;
 	let forceReset = false;
 
-	// 重置任务类型选项
-	let resetAllTasks = true;
-	let resetTaskPages = false;
-	let resetTaskVideo = false;
-	let resetTaskInfo = false;
-	let resetTaskDanmaku = false;
-	let resetTaskSubtitle = false;
-
 	// 筛选状态
 	let showFilters = false;
+	let filterPopoverEl: HTMLDivElement | null = null;
+
+	function handleWindowPointerDown(event: PointerEvent) {
+		if (!showFilters || !filterPopoverEl) return;
+		if (event.target instanceof Node && !filterPopoverEl.contains(event.target)) {
+			showFilters = false;
+		}
+	}
+
+	function handleWindowKeydown(event: KeyboardEvent) {
+		if (showFilters && event.key === 'Escape') {
+			showFilters = false;
+		}
+	}
 	let selectedSourceType: VideoSourceType | '' = '';
 	let selectedSourceId = '';
 	let showFailedOnly = false;
@@ -659,53 +667,7 @@
 			delete filterParams.sort_order;
 
 			const finalFilterParams = Object.keys(filterParams).length ? filterParams : undefined;
-
-			if (resetAllTasks) {
-				// 重置所有任务，根据当前过滤器传递参数
-				result = await api.resetAllVideos(finalFilterParams, forceReset);
-			} else {
-				// 选择性重置特定任务。VideoStatus 与 PageStatus 的同名任务不在同一索引，
-				// 因此前端要分别传 video_task_indexes / page_task_indexes，避免“视频信息”
-				// 只重置单集 NFO 而漏掉番剧根目录 tvshow.nfo / season.nfo。
-				const videoTaskIndexes: number[] = [];
-				const pageTaskIndexes: number[] = [];
-
-				// 后端状态定义：
-				// VideoStatus: [视频封面(0), tvshow/season.nfo(1), UP主头像(2), UP主信息(3), 分P下载(4)]
-				// PageStatus: [视频封面(0), 视频内容(1), 单集NFO(2), 视频弹幕(3), 视频字幕(4)]
-				if (resetTaskPages) {
-					videoTaskIndexes.push(0);
-					pageTaskIndexes.push(0);
-				}
-				if (resetTaskVideo) pageTaskIndexes.push(1);
-				if (resetTaskInfo) {
-					videoTaskIndexes.push(1);
-					pageTaskIndexes.push(2);
-				}
-				if (resetTaskDanmaku) {
-					videoTaskIndexes.push(3);
-					pageTaskIndexes.push(3);
-				}
-				if (resetTaskSubtitle) pageTaskIndexes.push(4);
-
-				const uniqueVideoTaskIndexes = [...new Set(videoTaskIndexes)];
-				const uniquePageTaskIndexes = [...new Set(pageTaskIndexes)];
-
-				if (uniqueVideoTaskIndexes.length === 0 && uniquePageTaskIndexes.length === 0) {
-					toast.error('请至少选择一个要重置的任务');
-					return;
-				}
-
-				// 调用选择性重置API，根据当前过滤器传递参数
-				result = await api.resetSpecificTasks(
-					{
-						videoTaskIndexes: uniqueVideoTaskIndexes,
-						pageTaskIndexes: uniquePageTaskIndexes
-					},
-					finalFilterParams,
-					forceReset
-				);
-			}
+			result = await api.resetAllVideos(finalFilterParams, forceReset);
 
 			const data = result.data;
 			if (data.resetted) {
@@ -815,29 +777,6 @@
 		};
 		const nextQuery = ToQuery(nextState);
 		goto(resolve(nextQuery ? `/videos?${nextQuery}` : '/videos'));
-	}
-
-	// 处理重置任务选择
-	function handleResetAllTasksChange() {
-		if (resetAllTasks) {
-			resetTaskPages = false;
-			resetTaskVideo = false;
-			resetTaskInfo = false;
-			resetTaskDanmaku = false;
-			resetTaskSubtitle = false;
-		}
-	}
-
-	function handleSpecificTaskChange() {
-		if (
-			resetTaskPages ||
-			resetTaskVideo ||
-			resetTaskInfo ||
-			resetTaskDanmaku ||
-			resetTaskSubtitle
-		) {
-			resetAllTasks = false;
-		}
 	}
 
 	// 批量选择相关函数
@@ -972,6 +911,8 @@
 	});
 </script>
 
+<svelte:window onpointerdown={handleWindowPointerDown} onkeydown={handleWindowKeydown} />
+
 <svelte:head>
 	<title>视频管理</title>
 </svelte:head>
@@ -980,12 +921,11 @@
 	<div>
 		<div class="space-y-4">
 			<!-- 搜索和筛选栏 -->
-			<div class="flex flex-col gap-4">
-				<!-- 搜索栏 -->
-				<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-					<div class="w-full sm:max-w-md sm:flex-1">
+			<div class="flex flex-col gap-3">
+				<div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+					<div class="w-full sm:max-w-sm sm:flex-1">
 						<SearchBar
-							placeholder="搜索视频标题..."
+							placeholder="搜索视频标题（回车搜索）..."
 							value={$appStateStore.query}
 							onSearch={(value) => {
 								setQuery(value);
@@ -995,80 +935,170 @@
 						/>
 					</div>
 
-					<div
-						class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end lg:flex-nowrap"
-					>
-						<!-- 排序 + 显示数量 -->
-						<div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-							<!-- 排序下拉框 - 在移动端占满宽度 -->
-							<div class="w-full sm:w-auto">
-								<CustomSelect
-									class="border-input bg-background ring-offset-background focus:ring-ring h-9 w-full rounded-md border px-3 py-1 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-none sm:w-auto"
-									value="{currentSortBy}_{currentSortOrder}"
-									options={[
-										{ value: 'id_desc', label: '添加时间 (最新)' },
-										{ value: 'id_asc', label: '添加时间 (最早)' },
-										{ value: 'pubtime_desc', label: '发布时间 (最新)' },
-										{ value: 'pubtime_asc', label: '发布时间 (最早)' },
-										{ value: 'is_charge_video_desc', label: '充电视频在前' },
-										{ value: 'file_size_desc', label: '文件大小 (最大)' },
-										{ value: 'file_size_asc', label: '文件大小 (最小)' },
-										{ value: 'name_asc', label: '名称 (A-Z)' },
-										{ value: 'name_desc', label: '名称 (Z-A)' }
-									]}
-									onChange={(nextValue) => {
-										const { sortBy, sortOrder } = parseSortValue(String(nextValue ?? 'id_desc'));
-										handleSortChange(sortBy, sortOrder);
-									}}
-								/>
-							</div>
-
-							<!-- 显示数量设置 -->
-							<div class="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-2">
-								<label class="flex items-center gap-2">
-									<span class="text-muted-foreground text-sm whitespace-nowrap">每页</span>
-									<input
-										class="border-input bg-background ring-offset-background focus:ring-ring h-9 w-full min-w-0 rounded-md border px-2 py-1 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-none sm:w-24"
-										type="number"
-										min="1"
-										step="1"
-										bind:value={pageSizeDraft}
-										onchange={commitPageSize}
-									/>
-								</label>
-								<label class="flex items-center gap-2">
-									<span class="text-muted-foreground text-sm whitespace-nowrap">每行</span>
-									<input
-										class="border-input bg-background ring-offset-background focus:ring-ring h-9 w-full min-w-0 rounded-md border px-2 py-1 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-none sm:w-24"
-										type="number"
-										min="1"
-										step="1"
-										bind:value={gridColsDraft}
-										onchange={commitGridCols}
-									/>
-								</label>
-							</div>
+					<div class="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end">
+						<!-- 排序下拉框 -->
+						<div class="min-w-0 flex-1 sm:w-44 sm:flex-none">
+							<CustomSelect
+								class="border-input bg-background ring-offset-background focus:ring-ring h-9 w-full rounded-md border px-3 py-1 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-none"
+								value="{currentSortBy}_{currentSortOrder}"
+								options={[
+									{ value: 'id_desc', label: '添加时间 (最新)' },
+									{ value: 'id_asc', label: '添加时间 (最早)' },
+									{ value: 'pubtime_desc', label: '发布时间 (最新)' },
+									{ value: 'pubtime_asc', label: '发布时间 (最早)' },
+									{ value: 'is_charge_video_desc', label: '充电视频在前' },
+									{ value: 'file_size_desc', label: '文件大小 (最大)' },
+									{ value: 'file_size_asc', label: '文件大小 (最小)' },
+									{ value: 'name_asc', label: '名称 (A-Z)' },
+									{ value: 'name_desc', label: '名称 (Z-A)' }
+								]}
+								onChange={(nextValue) => {
+									const { sortBy, sortOrder } = parseSortValue(String(nextValue ?? 'id_desc'));
+									handleSortChange(sortBy, sortOrder);
+								}}
+							/>
 						</div>
 
-						<!-- 操作按钮栏 - 移动端使用网格布局 -->
-						<div class="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-2">
-							<!-- 筛选按钮 -->
-							<Button
-								variant={showFilters ? 'default' : 'outline'}
-								size="sm"
-								class="w-full sm:w-auto"
-								onclick={() => (showFilters = !showFilters)}
-							>
-								<FilterIcon class="mr-2 h-4 w-4" />
-								<span class="xs:inline hidden">筛选</span>
-								<span class="xs:hidden">筛选</span>
-							</Button>
+						<!-- 紧凑纯图标操作栏 -->
+						<div class="flex shrink-0 items-center gap-1.5">
+							<div class="relative" bind:this={filterPopoverEl}>
+								<Button
+									variant={showFilters || selectedSourceType || selectedResolution
+										? 'default'
+										: 'outline'}
+									size="icon"
+									class="h-9 w-9 cursor-pointer"
+									title="筛选与显示设置"
+									aria-label="筛选与显示设置"
+									aria-expanded={showFilters}
+									onclick={() => (showFilters = !showFilters)}
+								>
+									<FilterIcon class="h-4 w-4" />
+								</Button>
 
-							<!-- 显示错误视频按钮 -->
+								{#if showFilters}
+									<div
+										class="bg-popover text-popover-foreground absolute top-full right-0 z-40 mt-2 w-80 space-y-3.5 rounded-xl border p-4 shadow-lg sm:w-96"
+									>
+										<div class="flex items-center justify-between">
+											<span class="text-sm font-medium">筛选与显示</span>
+											{#if selectedSourceType || selectedResolution || showFailedOnly}
+												<button
+													type="button"
+													class="text-muted-foreground hover:text-foreground cursor-pointer text-xs transition-colors"
+													onclick={() => {
+														clearFilters();
+														showFilters = false;
+													}}
+												>
+													重置筛选
+												</button>
+											{/if}
+										</div>
+
+										<!-- 视频源筛选 -->
+										{#if videoSources}
+											{@const activeGroups = Object.entries(VIDEO_SOURCES)
+												.map(([key, cfg]) => ({
+													key,
+													cfg,
+													items: videoSources?.[cfg.type as VideoSourceType] ?? []
+												}))
+												.filter((g) => g.items.length > 0)}
+											{#if activeGroups.length > 0}
+												<div class="space-y-2">
+													<div class="text-muted-foreground text-xs font-medium">视频源</div>
+													<div class="max-h-44 space-y-2.5 overflow-y-auto pr-0.5">
+														{#each activeGroups as group (group.key)}
+															<div class="space-y-1.5">
+																{#if group.items.length > 1}
+																	<div
+																		class="text-muted-foreground flex items-center gap-1.5 text-[11px]"
+																	>
+																		<group.cfg.icon class="h-3 w-3" />
+																		<span>{group.cfg.title}</span>
+																	</div>
+																{/if}
+																<div class="flex flex-wrap gap-1.5">
+																	{#each group.items as source (source.id)}
+																		{@const isSelected =
+																			selectedSourceType === group.cfg.type &&
+																			selectedSourceId === source.id.toString()}
+																		<button
+																			type="button"
+																			class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors {isSelected
+																				? 'border-primary bg-primary text-primary-foreground font-medium'
+																				: 'bg-background hover:bg-accent hover:text-accent-foreground'} {!source.enabled
+																				? 'opacity-60'
+																				: ''}"
+																			onclick={() => {
+																				handleSourceFilter(group.cfg.type, source.id.toString());
+																				showFilters = false;
+																			}}
+																		>
+																			{#if group.items.length === 1}
+																				<group.cfg.icon class="h-3.5 w-3.5 shrink-0" />
+																			{/if}
+																			<span class="max-w-44 truncate">{source.name}</span>
+																			{#if !source.enabled}
+																				<span class="text-[10px] opacity-70">(禁用)</span>
+																			{/if}
+																		</button>
+																	{/each}
+																</div>
+															</div>
+														{/each}
+													</div>
+												</div>
+											{/if}
+										{/if}
+
+										<!-- 分辨率筛选 -->
+										<div class="space-y-1.5 border-t pt-3">
+											<div class="text-muted-foreground text-xs font-medium">分辨率</div>
+											<CustomSelect
+												class="border-input bg-background ring-offset-background focus:ring-ring h-9 w-full rounded-md border px-3 py-1 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-none"
+												value={selectedResolution}
+												options={RESOLUTION_OPTIONS}
+												onChange={(nextValue) => handleResolutionChange(String(nextValue ?? ''))}
+											/>
+										</div>
+
+										<!-- 网格显示设置 -->
+										<div class="grid grid-cols-2 gap-2.5 border-t pt-3">
+											<label class="space-y-1">
+												<span class="text-muted-foreground block text-xs">每页数量</span>
+												<input
+													class="border-input bg-background ring-offset-background focus:ring-ring h-8 w-full rounded-md border px-2.5 py-1 text-sm tabular-nums focus:ring-2 focus:ring-offset-2 focus:outline-none"
+													type="number"
+													min="1"
+													step="1"
+													bind:value={pageSizeDraft}
+													onchange={commitPageSize}
+												/>
+											</label>
+											<label class="space-y-1">
+												<span class="text-muted-foreground block text-xs">每行列数</span>
+												<input
+													class="border-input bg-background ring-offset-background focus:ring-ring h-8 w-full rounded-md border px-2.5 py-1 text-sm tabular-nums focus:ring-2 focus:ring-offset-2 focus:outline-none"
+													type="number"
+													min="1"
+													step="1"
+													bind:value={gridColsDraft}
+													onchange={commitGridCols}
+												/>
+											</label>
+										</div>
+									</div>
+								{/if}
+							</div>
+
 							<Button
 								variant={showFailedOnly ? 'destructive' : 'outline'}
-								size="sm"
-								class="w-full sm:w-auto"
+								size="icon"
+								class="h-9 w-9 cursor-pointer"
+								title={showFailedOnly ? '取消只看错误视频' : '只显示错误视频'}
+								aria-label="只显示错误视频"
 								onclick={() => {
 									showFailedOnly = !showFailedOnly;
 									setShowFailedOnly(showFailedOnly);
@@ -1076,39 +1106,36 @@
 									goto(resolve(`/videos?${ToQuery($appStateStore)}`));
 								}}
 							>
-								<span class="hidden sm:inline">只显示错误视频</span>
-								<span class="sm:hidden">错误视频</span>
+								<TriangleAlertIcon class="h-4 w-4" />
 							</Button>
 
-							<!-- 批量重置按钮 -->
 							<Button
 								variant="outline"
-								size="sm"
-								class="col-span-2 w-full sm:col-span-1 sm:w-auto"
+								size="icon"
+								class="h-9 w-9 cursor-pointer"
 								onclick={() => (resetAllDialogOpen = true)}
 								disabled={resettingAll || loading}
-								title="按当前筛选条件批量重置视频任务状态"
+								title="按当前筛选条件批量重置"
+								aria-label="批量重置"
 							>
-								<RotateCcwIcon class="mr-2 h-4 w-4 {resettingAll ? 'animate-spin' : ''}" />
-								<span class="xs:inline hidden">批量重置</span>
-								<span class="xs:hidden">重置</span>
+								<RotateCcwIcon class="h-4 w-4 {resettingAll ? 'animate-spin' : ''}" />
 							</Button>
 
-							<!-- 批量删除模式按钮 -->
 							<Button
-								variant={selectionMode ? 'outline' : 'destructive'}
-								size="sm"
-								class="col-span-2 w-full sm:col-span-1 sm:w-auto {selectionMode
-									? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'
-									: ''}"
+								variant={selectionMode ? 'secondary' : 'outline'}
+								size="icon"
+								class="h-9 w-9 cursor-pointer {selectionMode
+									? ''
+									: 'text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive'}"
 								onclick={toggleSelectionMode}
 								disabled={loading}
+								title={selectionMode ? '退出批量删除' : '批量删除'}
+								aria-label={selectionMode ? '退出批量删除' : '批量删除'}
 							>
 								{#if selectionMode}
-									<span>退出</span>
+									<XIcon class="h-4 w-4" />
 								{:else}
-									<TrashIcon class="h-4 w-4 sm:mr-2" />
-									<span class="hidden sm:inline">批量删除</span>
+									<TrashIcon class="h-4 w-4" />
 								{/if}
 							</Button>
 						</div>
@@ -1140,67 +1167,6 @@
 									删除选中
 								</Button>
 							{/if}
-						</div>
-					</div>
-				</div>
-			{/if}
-
-			<!-- 筛选面板 -->
-			{#if showFilters && videoSources}
-				<div class="space-y-3 rounded-lg border p-3">
-					<div class="flex items-center justify-between">
-						<h3 class="text-sm font-medium">按视频源筛选</h3>
-						{#if selectedSourceType}
-							<Button variant="ghost" size="sm" onclick={clearFilters}>清除筛选</Button>
-						{/if}
-					</div>
-
-					<div class="space-y-3">
-						{#if videoSources}
-							{#each Object.entries(VIDEO_SOURCES) as [sourceKey, sourceConfig] (sourceKey)}
-								{@const sources = videoSources[sourceConfig.type as VideoSourceType]}
-								{#if sources && sources.length > 0}
-									<div class="space-y-2">
-										<div class="flex items-center gap-2">
-											<sourceConfig.icon class="text-muted-foreground h-4 w-4" />
-											<span class="text-sm font-medium">{sourceConfig.title}</span>
-											<Badge variant="outline" class="text-xs">{sources.length}</Badge>
-										</div>
-										<div class="flex flex-wrap gap-1">
-											{#each sources as source (source.id)}
-												<Button
-													variant={selectedSourceType === sourceConfig.type &&
-													selectedSourceId === source.id.toString()
-														? 'default'
-														: 'outline'}
-													size="sm"
-													class="h-7 text-xs {!source.enabled ? 'opacity-60' : ''}"
-													onclick={() =>
-														handleSourceFilter(sourceConfig.type, source.id.toString())}
-												>
-													{source.name}
-													{#if !source.enabled}<span class="ml-1 text-xs opacity-70">(禁用)</span
-														>{/if}
-												</Button>
-											{/each}
-										</div>
-									</div>
-								{/if}
-							{/each}
-						{/if}
-					</div>
-
-					<div class="border-t pt-3">
-						<div class="flex items-center gap-2">
-							<span class="text-sm font-medium">按分辨率筛选</span>
-						</div>
-						<div class="mt-2 w-full sm:max-w-xs">
-							<CustomSelect
-								class="border-input bg-background ring-offset-background focus:ring-ring h-9 w-full rounded-md border px-3 py-1 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-none"
-								value={selectedResolution}
-								options={RESOLUTION_OPTIONS}
-								onChange={(nextValue) => handleResolutionChange(String(nextValue ?? ''))}
-							/>
 						</div>
 					</div>
 				</div>
@@ -1268,20 +1234,15 @@
 
 			<!-- 视频列表统计 -->
 			{#if videosData}
-				<div class="text-muted-foreground flex items-center justify-between text-sm">
-					<span title="显示当前筛选结果总数和所在分页">
-						共 {videosData.total_count} 个视频，当前第 {$appStateStore.currentPage + 1} / {totalPages}
-						页
+				<div class="text-muted-foreground flex items-center justify-between text-xs">
+					<span class="tabular-nums" title="显示当前筛选结果总数和所在分页">
+						共 {videosData.total_count} 个视频 · 第 {$appStateStore.currentPage + 1} / {Math.max(
+							1,
+							totalPages
+						)} 页
 					</span>
-					<Badge
-						variant="outline"
-						class={liveUpdateStatus === 'connected'
-							? 'border-green-200 bg-green-50 text-green-700'
-							: liveUpdateStatus === 'connecting'
-								? 'border-blue-200 bg-blue-50 text-blue-700'
-								: liveUpdateStatus === 'error'
-									? 'border-yellow-200 bg-yellow-50 text-yellow-700'
-									: 'border-muted-foreground/20 text-muted-foreground'}
+					<span
+						class="flex items-center gap-1.5"
 						title={liveUpdateStatus === 'connected'
 							? '视频下载和任务状态会通过实时连接自动更新'
 							: liveUpdateStatus === 'connecting'
@@ -1290,16 +1251,27 @@
 									? '实时连接正在重试，恢复后会继续自动更新进度'
 									: '当前未建立实时连接，需要手动刷新查看最新进度'}
 					>
-						{#if liveUpdateStatus === 'connected'}
-							进度实时更新中
-						{:else if liveUpdateStatus === 'connecting'}
-							进度实时连接中
-						{:else if liveUpdateStatus === 'error'}
-							进度实时重连中
-						{:else}
-							进度实时未开启
-						{/if}
-					</Badge>
+						<span
+							class="h-1.5 w-1.5 rounded-full {liveUpdateStatus === 'connected'
+								? 'bg-emerald-500'
+								: liveUpdateStatus === 'connecting'
+									? 'animate-pulse bg-sky-500'
+									: liveUpdateStatus === 'error'
+										? 'bg-amber-500'
+										: 'bg-muted-foreground/40'}"
+						></span>
+						<span>
+							{#if liveUpdateStatus === 'connected'}
+								实时同步
+							{:else if liveUpdateStatus === 'connecting'}
+								连接中
+							{:else if liveUpdateStatus === 'error'}
+								重连中
+							{:else}
+								离线
+							{/if}
+						</span>
+					</span>
 				</div>
 				{#if currentSortBy === 'file_size' && videosData.file_size_stats_pending}
 					<div class="text-muted-foreground mt-2 text-sm">
@@ -1365,15 +1337,7 @@
 	{selectedSourceId}
 	{videoSources}
 	bind:forceReset
-	bind:resetAllTasks
-	bind:resetTaskPages
-	bind:resetTaskVideo
-	bind:resetTaskInfo
-	bind:resetTaskDanmaku
-	bind:resetTaskSubtitle
 	{resettingAll}
-	onResetAllTasksChange={handleResetAllTasksChange}
-	onSpecificTaskChange={handleSpecificTaskChange}
 	onConfirm={handleResetAllVideos}
 />
 

@@ -12,7 +12,6 @@ import (
 )
 
 var ErrMaintenanceAction = errors.New("未知的数据库维护操作")
-var ErrFileLogsUnavailable = errors.New("biligo 使用标准输出记录日志，日志保留由运行环境管理")
 
 const backupTimestamp = "20060102-150405"
 
@@ -95,9 +94,7 @@ func (db *DB) Maintain(ctx context.Context, action string) (MaintenanceResult, e
 	switch action {
 	case "backup":
 		return db.createBackup(ctx)
-	case "clean_logs":
-		return MaintenanceResult{}, ErrFileLogsUnavailable
-	case "vacuum", "clear_image_cache", "clear_ai_history", "clear_queue_history", "clean_orphans":
+	case "vacuum", "clear_image_cache", "clear_queue_history", "clean_orphans":
 		if db.ReadOnly {
 			return MaintenanceResult{}, ErrCatalogReadOnly
 		}
@@ -111,8 +108,6 @@ func (db *DB) Maintain(ctx context.Context, action string) (MaintenanceResult, e
 	switch action {
 	case "clear_image_cache":
 		table, statement, label = "image_proxy_cache", "DELETE FROM image_proxy_cache", "图片代理缓存"
-	case "clear_ai_history":
-		table, statement, label = "ai_conversation_history", "DELETE FROM ai_conversation_history", "AI 对话历史"
 	case "clear_queue_history":
 		table, statement, label = "task_queue", "DELETE FROM task_queue WHERE status IN ('completed','failed')", "任务队列历史"
 	case "clean_orphans":
@@ -123,18 +118,6 @@ func (db *DB) Maintain(ctx context.Context, action string) (MaintenanceResult, e
 		return MaintenanceResult{}, err
 	}
 	return MaintenanceResult{Success: true, Message: fmt.Sprintf("已清理%s %d 条", label, removed), RemovedRows: &removed}, nil
-}
-
-func (db *DB) ClearSourceAIHistory(ctx context.Context, kind ScanSourceKind, id int32) (int64, error) {
-	if db.ReadOnly {
-		return 0, ErrCatalogReadOnly
-	}
-	if !kind.Supported() || id <= 0 {
-		return 0, ErrSourceTypeUnsupported
-	}
-	sourceKey := fmt.Sprintf("%s_%d", kind, id)
-	return db.deleteMaintenanceRows(ctx, "ai_conversation_history",
-		"DELETE FROM ai_conversation_history WHERE source_key=?", sourceKey)
 }
 
 func (db *DB) deleteMaintenanceRows(ctx context.Context, table, statement string, args ...any) (int64, error) {

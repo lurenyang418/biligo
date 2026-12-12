@@ -27,10 +27,6 @@
 	{#if source.flat_folder}
 		<span class="text-purple-600">平铺目录</span>
 	{/if}
-
-	{#if source.split_chapters_after_download}
-		<span class="text-emerald-600">分章下载</span>
-	{/if}
 	{#if source.filter_option}
 		<span class="text-cyan-600">自定义码率</span>
 	{/if}

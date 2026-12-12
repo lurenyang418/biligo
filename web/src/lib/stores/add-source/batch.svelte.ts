@@ -36,7 +36,6 @@ export class BatchSelectionStore {
 	mode = $state(false);
 	selectedItems = new SvelteMap<string, BatchSelectedItem>();
 	basePath = $state('/Downloads');
-	collectionAggregateEnabled = $state(false);
 	adding = $state(false);
 	progress = $state({ current: 0, total: 0 });
 	dialogOpen = $state(false);
@@ -167,7 +166,6 @@ export class BatchSelectionStore {
 
 	closeDialog(): void {
 		this.dialogOpen = false;
-		this.collectionAggregateEnabled = false;
 	}
 
 	/** 按当前批量路径与源类型渲染单项保存路径 */
@@ -231,17 +229,14 @@ export class BatchSelectionStore {
 						if (this.#ctx.getSourceType() === 'collection') {
 							params.up_id = (item.data.mid ?? '').toString();
 							params.collection_type = 'season';
-							params.collection_aggregate_enabled = this.collectionAggregateEnabled;
 						}
 					} else if (item.type === 'collection') {
 						if (itemKey.startsWith('subscribed-collection_')) {
 							params.up_id = (item.data.up_mid ?? '').toString();
 							params.collection_type = item.data.collection_type || 'season';
-							params.collection_aggregate_enabled = this.collectionAggregateEnabled;
 						} else {
 							params.up_id = (item.data.mid ?? '').toString();
 							params.collection_type = item.data.collection_type || 'season';
-							params.collection_aggregate_enabled = this.collectionAggregateEnabled;
 						}
 					}
 
@@ -293,7 +288,6 @@ export class BatchSelectionStore {
 		this.clear();
 		this.mode = false;
 		this.dialogOpen = false;
-		this.collectionAggregateEnabled = false;
 
 		if (successCount > 0) {
 			await this.#ctx.onBatchAdded();

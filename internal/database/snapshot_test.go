@@ -233,26 +233,6 @@ func TestHEIMigrationCreatesWritableCopyWithoutChangingSourceOrBackup(t *testing
 			t.Fatalf("legacy upload video identity: %v %v", known, err)
 		}
 
-		var chapterSourceID int32
-		if err := db.SQL.QueryRow("SELECT p.id FROM page p JOIN video v ON p.video_id=v.id WHERE v.submission_id=?", uploadID).Scan(&chapterSourceID); err != nil {
-			t.Fatal(err)
-		}
-		chapterSource, err := db.DownloadPage(ctx, chapterSourceID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		chapters := []DownloadChapter{
-			{Title: "legacy one", Path: "legacy/uploads/one.mp4", StartMS: 0, EndMS: 1500},
-			{Title: "legacy two", Path: "legacy/uploads/two.mp4", StartMS: 1500, EndMS: 3000},
-		}
-		if err := db.RecordPageChapters(ctx, *uploadJob, chapterSource, chapters, 100, func() error { return nil }); err != nil {
-			t.Fatal(err)
-		}
-		split, err := db.GetVideo(ctx, chapterSource.VideoID)
-		if err != nil || len(split.Pages) != 2 || split.Pages[1].Name != "legacy two" || split.Pages[1].Path == nil {
-			t.Fatalf("legacy chapters: %+v (%v)", split, err)
-		}
-
 		seriesID, err := db.CreateBangumi(ctx, "legacy series", "legacy/series", EpisodeSourceOptions{SeasonID: "101"}, FavoriteOptions{})
 		if err != nil {
 			t.Fatal(err)

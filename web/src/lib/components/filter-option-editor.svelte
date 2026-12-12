@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from '$lib/components/ui/button';
 	import { Label } from '$lib/components/ui/label';
+	import RangeSlider, { type RangeOption } from '$lib/components/ui/range-slider.svelte';
 	import { CustomSelect } from '$lib/components/ui/select';
 	import { createEventDispatcher } from 'svelte';
 	import type { AudioQuality, FilterOption, VideoCodec, VideoQuality } from '$lib/types';
@@ -10,26 +11,26 @@
 
 	const dispatch = createEventDispatcher<{ change: FilterOption }>();
 
-	const videoQualityOptions: { value: VideoQuality; label: string }[] = [
-		{ value: 'Quality8k', label: '8K超高清' },
-		{ value: 'QualityDolby', label: '杜比视界' },
-		{ value: 'QualityHdr', label: 'HDR真彩' },
-		{ value: 'Quality4k', label: '4K超高清' },
-		{ value: 'Quality1080p60', label: '1080P 60fps' },
-		{ value: 'Quality1080pPLUS', label: '1080P+高码率' },
-		{ value: 'Quality1080p', label: '1080P高清' },
-		{ value: 'Quality720p', label: '720P高清' },
-		{ value: 'Quality480p', label: '480P清晰' },
-		{ value: 'Quality360p', label: '360P流畅' }
+	const videoQualityOptions: RangeOption[] = [
+		{ value: 'Quality360p', label: '360P 流畅', shortLabel: '360P' },
+		{ value: 'Quality480p', label: '480P 清晰', shortLabel: '480P' },
+		{ value: 'Quality720p', label: '720P 高清', shortLabel: '720P' },
+		{ value: 'Quality1080p', label: '1080P 高清', shortLabel: '1080P' },
+		{ value: 'Quality1080pPLUS', label: '1080P+ 高码率', shortLabel: '1080P+' },
+		{ value: 'Quality1080p60', label: '1080P 60fps', shortLabel: '1080P60' },
+		{ value: 'Quality4k', label: '4K 超高清', shortLabel: '4K' },
+		{ value: 'QualityHdr', label: 'HDR 真彩', shortLabel: 'HDR' },
+		{ value: 'QualityDolby', label: '杜比视界', shortLabel: '杜比视界' },
+		{ value: 'Quality8k', label: '8K 超高清', shortLabel: '8K' }
 	];
 
-	const audioQualityOptions: { value: AudioQuality; label: string }[] = [
-		{ value: 'QualityHiRES', label: 'Hi-Res无损' },
-		{ value: 'Quality192k', label: '192K高品质' },
-		{ value: 'QualityDolby', label: '杜比全景声' },
-		{ value: 'QualityDolbyBangumi', label: '杜比全景声（番剧）' },
-		{ value: 'Quality132k', label: '132K标准' },
-		{ value: 'Quality64k', label: '64K省流' }
+	const audioQualityOptions: RangeOption[] = [
+		{ value: 'Quality64k', label: '64K 省流', shortLabel: '64K' },
+		{ value: 'Quality132k', label: '132K 标准', shortLabel: '132K' },
+		{ value: 'QualityDolbyBangumi', label: '杜比全景声（番剧）', shortLabel: '番剧杜比' },
+		{ value: 'QualityDolby', label: '杜比全景声', shortLabel: '杜比' },
+		{ value: 'Quality192k', label: '192K 高品质', shortLabel: '192K' },
+		{ value: 'QualityHiRES', label: 'Hi-Res 无损', shortLabel: 'Hi-Res' }
 	];
 
 	const codecOptions: { value: VideoCodec; label: string }[] = [
@@ -69,51 +70,35 @@
 
 <div class="space-y-5">
 	<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-		<div class="space-y-2">
-			<Label for="source-video-max-quality">视频最高质量</Label>
-			<CustomSelect
-				id="source-video-max-quality"
-				value={value.video_max_quality}
+		<div class="bg-muted/20 space-y-2.5 rounded-xl border p-3.5">
+			<Label class="text-xs font-medium">视频清晰度范围</Label>
+			<RangeSlider
 				options={videoQualityOptions}
+				minValue={value.video_min_quality}
+				maxValue={value.video_max_quality}
 				{disabled}
-				onChange={(nextValue) => updateField('video_max_quality', nextValue as VideoQuality)}
-				class="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-10 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+				onChange={(nextMin, nextMax) =>
+					dispatch('change', {
+						...value,
+						video_min_quality: nextMin as VideoQuality,
+						video_max_quality: nextMax as VideoQuality
+					})}
 			/>
 		</div>
 
-		<div class="space-y-2">
-			<Label for="source-video-min-quality">视频最低质量</Label>
-			<CustomSelect
-				id="source-video-min-quality"
-				value={value.video_min_quality}
-				options={videoQualityOptions}
-				{disabled}
-				onChange={(nextValue) => updateField('video_min_quality', nextValue as VideoQuality)}
-				class="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-10 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-			/>
-		</div>
-
-		<div class="space-y-2">
-			<Label for="source-audio-max-quality">音频最高质量</Label>
-			<CustomSelect
-				id="source-audio-max-quality"
-				value={value.audio_max_quality}
+		<div class="bg-muted/20 space-y-2.5 rounded-xl border p-3.5">
+			<Label class="text-xs font-medium">音频质量范围</Label>
+			<RangeSlider
 				options={audioQualityOptions}
+				minValue={value.audio_min_quality}
+				maxValue={value.audio_max_quality}
 				{disabled}
-				onChange={(nextValue) => updateField('audio_max_quality', nextValue as AudioQuality)}
-				class="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-10 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-			/>
-		</div>
-
-		<div class="space-y-2">
-			<Label for="source-audio-min-quality">音频最低质量</Label>
-			<CustomSelect
-				id="source-audio-min-quality"
-				value={value.audio_min_quality}
-				options={audioQualityOptions}
-				{disabled}
-				onChange={(nextValue) => updateField('audio_min_quality', nextValue as AudioQuality)}
-				class="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-10 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+				onChange={(nextMin, nextMax) =>
+					dispatch('change', {
+						...value,
+						audio_min_quality: nextMin as AudioQuality,
+						audio_max_quality: nextMax as AudioQuality
+					})}
 			/>
 		</div>
 	</div>

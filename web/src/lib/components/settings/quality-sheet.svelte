@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { Button } from '$lib/components/ui/button';
-	import { Label } from '$lib/components/ui/label';
-	import { CustomSelect } from '$lib/components/ui/select';
+	import RangeSlider, { type RangeOption } from '$lib/components/ui/range-slider.svelte';
 	import { Switch } from '$lib/components/ui/switch';
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import SaveIcon from '@lucide/svelte/icons/save';
 	import VideoIcon from '@lucide/svelte/icons/video';
 	import Volume2Icon from '@lucide/svelte/icons/volume-2';
 	import type { MainConfigStore } from '$lib/stores/settings/config.svelte';
 
-	type Option = { value: string; label: string };
 	type CodecMeta = { value: string; label: string; tag: string; tooltip: string };
 
 	interface Props {
@@ -23,25 +23,25 @@
 
 	let { store, open = false, onOpenChange = () => {}, isMobile = false }: Props = $props();
 
-	const videoQualityOptions: Option[] = [
-		{ value: 'Quality8k', label: '8K 超高清' },
-		{ value: 'QualityDolby', label: '杜比视界' },
-		{ value: 'QualityHdr', label: 'HDR 真彩' },
-		{ value: 'Quality4k', label: '4K 超高清' },
-		{ value: 'Quality1080p60', label: '1080P 60fps' },
-		{ value: 'Quality1080pPLUS', label: '1080P+ 高码率' },
-		{ value: 'Quality1080p', label: '1080P 高清' },
-		{ value: 'Quality720p', label: '720P 高清' },
-		{ value: 'Quality480p', label: '480P 清晰' },
-		{ value: 'Quality360p', label: '360P 流畅' }
+	const videoQualityOptions: RangeOption[] = [
+		{ value: 'Quality360p', label: '360P 流畅', shortLabel: '360P' },
+		{ value: 'Quality480p', label: '480P 清晰', shortLabel: '480P' },
+		{ value: 'Quality720p', label: '720P 高清', shortLabel: '720P' },
+		{ value: 'Quality1080p', label: '1080P 高清', shortLabel: '1080P' },
+		{ value: 'Quality1080pPLUS', label: '1080P+ 高码率', shortLabel: '1080P+' },
+		{ value: 'Quality1080p60', label: '1080P 60fps', shortLabel: '1080P60' },
+		{ value: 'Quality4k', label: '4K 超高清', shortLabel: '4K' },
+		{ value: 'QualityHdr', label: 'HDR 真彩', shortLabel: 'HDR' },
+		{ value: 'QualityDolby', label: '杜比视界', shortLabel: '杜比视界' },
+		{ value: 'Quality8k', label: '8K 超高清', shortLabel: '8K' }
 	];
 
-	const audioQualityOptions: Option[] = [
-		{ value: 'QualityHiRES', label: 'Hi-Res 无损' },
-		{ value: 'Quality192k', label: '192K 高品质' },
-		{ value: 'QualityDolby', label: '杜比全景声' },
-		{ value: 'Quality132k', label: '132K 标准' },
-		{ value: 'Quality64k', label: '64K 省流' }
+	const audioQualityOptions: RangeOption[] = [
+		{ value: 'Quality64k', label: '64K 省流', shortLabel: '64K' },
+		{ value: 'Quality132k', label: '132K 标准', shortLabel: '132K' },
+		{ value: 'QualityDolby', label: '杜比全景声', shortLabel: '杜比' },
+		{ value: 'Quality192k', label: '192K 高品质', shortLabel: '192K' },
+		{ value: 'QualityHiRES', label: 'Hi-Res 无损', shortLabel: 'Hi-Res' }
 	];
 
 	const codecCatalog: CodecMeta[] = [
@@ -143,12 +143,6 @@
 		draggedIndex = null;
 		dragOverIndex = null;
 	}
-
-	function isRangeInverted(options: Option[], maxVal: string, minVal: string): boolean {
-		const maxIdx = options.findIndex((o) => o.value === maxVal);
-		const minIdx = options.findIndex((o) => o.value === minVal);
-		return maxIdx !== -1 && minIdx !== -1 && minIdx < maxIdx;
-	}
 </script>
 
 <!-- 视频质量设置抽屉 / 内联面板 -->
@@ -156,10 +150,25 @@
 	{open}
 	{onOpenChange}
 	title="视频质量设置"
-	description="清晰度范围、编解码器优先级与特殊格式开关"
 	titleTooltip="限制视频与音频清晰度、编码格式和优先选择范围。"
 	{isMobile}
 >
+	<Button
+		slot="header-actions"
+		type="button"
+		size="icon"
+		disabled={store.saving}
+		title={store.saving ? '保存中...' : '保存设置'}
+		aria-label={store.saving ? '保存中...' : '保存设置'}
+		class="h-8 w-8 cursor-pointer"
+		onclick={() => store.save()}
+	>
+		{#if store.saving}
+			<LoaderCircleIcon class="h-4 w-4 animate-spin" />
+		{:else}
+			<SaveIcon class="h-4 w-4" />
+		{/if}
+	</Button>
 	<form
 		onsubmit={(e) => {
 			e.preventDefault();
@@ -173,101 +182,37 @@
 				<h3 class="text-sm font-medium" data-glossary-ignore="true">清晰度与音质范围</h3>
 				<div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
 					<!-- 视频范围 -->
-					<div class="bg-muted/20 space-y-2 rounded-xl border p-3">
+					<div class="bg-muted/20 space-y-2.5 rounded-xl border p-3.5">
 						<div class="flex items-center gap-1.5 text-xs font-medium" data-glossary-ignore="true">
 							<VideoIcon class="text-muted-foreground h-3.5 w-3.5" />
 							<span>视频清晰度</span>
 						</div>
-						<div class="grid grid-cols-2 gap-2.5">
-							<div class="space-y-1">
-								<Label
-									for="video-max-quality"
-									class="text-muted-foreground text-xs"
-									data-glossary-ignore="true"
-								>
-									最高
-								</Label>
-								<CustomSelect
-									id="video-max-quality"
-									value={store.videoMaxQuality}
-									options={videoQualityOptions}
-									onChange={(nextValue) =>
-										(store.videoMaxQuality = String(nextValue ?? 'Quality8k'))}
-									class="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-9 w-full rounded-md border px-2.5 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-								/>
-							</div>
-							<div class="space-y-1">
-								<Label
-									for="video-min-quality"
-									class="text-muted-foreground text-xs"
-									data-glossary-ignore="true"
-								>
-									最低
-								</Label>
-								<CustomSelect
-									id="video-min-quality"
-									value={store.videoMinQuality}
-									options={videoQualityOptions}
-									onChange={(nextValue) =>
-										(store.videoMinQuality = String(nextValue ?? 'Quality360p'))}
-									class="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-9 w-full rounded-md border px-2.5 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-								/>
-							</div>
-						</div>
-						{#if isRangeInverted(videoQualityOptions, store.videoMaxQuality, store.videoMinQuality)}
-							<p class="text-xs text-amber-500" data-glossary-ignore="true">
-								当前「最低」高于「最高」，请检查清晰度区间。
-							</p>
-						{/if}
+						<RangeSlider
+							options={videoQualityOptions}
+							minValue={store.videoMinQuality}
+							maxValue={store.videoMaxQuality}
+							onChange={(nextMin, nextMax) => {
+								store.videoMinQuality = nextMin;
+								store.videoMaxQuality = nextMax;
+							}}
+						/>
 					</div>
 
 					<!-- 音频范围 -->
-					<div class="bg-muted/20 space-y-2 rounded-xl border p-3">
+					<div class="bg-muted/20 space-y-2.5 rounded-xl border p-3.5">
 						<div class="flex items-center gap-1.5 text-xs font-medium" data-glossary-ignore="true">
 							<Volume2Icon class="text-muted-foreground h-3.5 w-3.5" />
 							<span>音频质量</span>
 						</div>
-						<div class="grid grid-cols-2 gap-2.5">
-							<div class="space-y-1">
-								<Label
-									for="audio-max-quality"
-									class="text-muted-foreground text-xs"
-									data-glossary-ignore="true"
-								>
-									最高
-								</Label>
-								<CustomSelect
-									id="audio-max-quality"
-									value={store.audioMaxQuality}
-									options={audioQualityOptions}
-									onChange={(nextValue) =>
-										(store.audioMaxQuality = String(nextValue ?? 'QualityHiRES'))}
-									class="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-9 w-full rounded-md border px-2.5 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-								/>
-							</div>
-							<div class="space-y-1">
-								<Label
-									for="audio-min-quality"
-									class="text-muted-foreground text-xs"
-									data-glossary-ignore="true"
-								>
-									最低
-								</Label>
-								<CustomSelect
-									id="audio-min-quality"
-									value={store.audioMinQuality}
-									options={audioQualityOptions}
-									onChange={(nextValue) =>
-										(store.audioMinQuality = String(nextValue ?? 'Quality64k'))}
-									class="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-9 w-full rounded-md border px-2.5 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-								/>
-							</div>
-						</div>
-						{#if isRangeInverted(audioQualityOptions, store.audioMaxQuality, store.audioMinQuality)}
-							<p class="text-xs text-amber-500" data-glossary-ignore="true">
-								当前「最低」高于「最高」，请检查音质区间。
-							</p>
-						{/if}
+						<RangeSlider
+							options={audioQualityOptions}
+							minValue={store.audioMinQuality}
+							maxValue={store.audioMaxQuality}
+							onChange={(nextMin, nextMax) => {
+								store.audioMinQuality = nextMin;
+								store.audioMaxQuality = nextMax;
+							}}
+						/>
 					</div>
 				</div>
 			</section>
@@ -297,67 +242,61 @@
 					</div>
 				</div>
 
-				<div class="bg-card divide-y overflow-hidden rounded-xl border">
+				<div class="grid grid-cols-1 gap-2 sm:grid-cols-3" role="list">
 					{#each store.codecs as codec, index (codec)}
 						{@const meta = getCodecMeta(codec)}
 						<div
-							class="flex items-center gap-2.5 px-3 py-2 transition-colors {dragOverIndex ===
+							class="bg-muted/20 flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 transition-colors {dragOverIndex ===
 								index && draggedIndex !== index
-								? 'bg-accent/60'
-								: 'hover:bg-muted/30'}"
+								? 'bg-accent/60 border-primary/50'
+								: 'hover:bg-muted/35'}"
 							draggable="true"
 							ondragstart={(e) => handleDragStart(e, index)}
 							ondragover={(e) => handleDragOver(e, index)}
 							ondragend={handleDragEnd}
 							ondrop={(e) => handleDrop(e, index)}
-							title={meta.tooltip || undefined}
+							title={meta.tooltip ? `${meta.tag}：${meta.tooltip}` : meta.tag || undefined}
 							role="listitem"
 						>
-							<GripVerticalIcon
-								class="text-muted-foreground/60 h-4 w-4 shrink-0 cursor-grab active:cursor-grabbing"
-							/>
-							<span
-								class="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums"
-							>
-								{index + 1}
-							</span>
-							<div class="flex min-w-0 flex-1 items-center gap-2">
-								<span class="text-sm font-medium" data-glossary-ignore="true">{meta.label}</span>
-								{#if meta.tag}
-									<span
-										class="text-muted-foreground hidden truncate text-xs sm:inline"
-										data-glossary-ignore="true"
-									>
-										{meta.tag}
-									</span>
-								{/if}
+							<div class="flex min-w-0 items-center gap-1.5">
+								<GripVerticalIcon
+									class="text-muted-foreground/50 h-3.5 w-3.5 shrink-0 cursor-grab active:cursor-grabbing"
+								/>
+								<span
+									class="bg-primary text-primary-foreground flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium tabular-nums"
+								>
+									{index + 1}
+								</span>
+								<span class="truncate text-xs font-medium" data-glossary-ignore="true">
+									{meta.label}
+								</span>
 							</div>
 							<div class="flex shrink-0 items-center gap-0.5">
 								<Button
 									type="button"
-									size="sm"
+									size="icon"
 									variant="ghost"
-									class="h-7 w-7 cursor-pointer p-0"
+									class="h-6 w-6 cursor-pointer"
 									disabled={index === 0}
 									onclick={() => moveCodec(index, -1)}
-									title="上移优先级"
-									aria-label="上移优先级"
+									title="提高优先级"
+									aria-label="提高优先级"
 								>
-									<ArrowUpIcon class="h-3.5 w-3.5" />
+									<ArrowLeftIcon class="h-3 w-3" />
 								</Button>
 								<Button
 									type="button"
-									size="sm"
+									size="icon"
 									variant="ghost"
-									class="h-7 w-7 cursor-pointer p-0"
+									class="h-6 w-6 cursor-pointer"
 									disabled={index === store.codecs.length - 1}
 									onclick={() => moveCodec(index, 1)}
-									title="下移优先级"
-									aria-label="下移优先级"
+									title="降低优先级"
+									aria-label="降低优先级"
 								>
-									<ArrowDownIcon class="h-3.5 w-3.5" />
+									<ArrowRightIcon class="h-3 w-3" />
 								</Button>
-								<div class="ml-1.5 flex items-center">
+								<div class="ml-1 flex items-center">
 									<Switch
 										checked={true}
 										disabled={store.codecs.length <= 1}
@@ -371,25 +310,21 @@
 
 					{#each codecCatalog.filter((item) => !store.codecs.includes(item.value)) as meta (meta.value)}
 						<div
-							class="bg-muted/15 flex items-center gap-2.5 px-3 py-2 opacity-60"
-							title={meta.tooltip || undefined}
+							class="bg-muted/15 flex items-center justify-between gap-1.5 rounded-xl border border-dashed px-2.5 py-2 opacity-60"
+							title={meta.tooltip ? `${meta.tag}：${meta.tooltip}` : meta.tag || undefined}
 						>
-							<GripVerticalIcon class="text-muted-foreground/30 h-4 w-4 shrink-0" />
-							<span
-								class="bg-muted text-muted-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-medium"
-							>
-								–
-							</span>
-							<div class="flex min-w-0 flex-1 items-center gap-2">
-								<span class="text-sm font-medium" data-glossary-ignore="true">{meta.label}</span>
+							<div class="flex min-w-0 items-center gap-1.5">
+								<GripVerticalIcon class="text-muted-foreground/30 h-3.5 w-3.5 shrink-0" />
 								<span
-									class="text-muted-foreground hidden truncate text-xs sm:inline"
-									data-glossary-ignore="true"
+									class="bg-muted text-muted-foreground flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium"
 								>
-									{meta.tag}
+									–
+								</span>
+								<span class="truncate text-xs font-medium" data-glossary-ignore="true">
+									{meta.label}
 								</span>
 							</div>
-							<div class="ml-1.5 flex shrink-0 items-center">
+							<div class="flex shrink-0 items-center">
 								<Switch
 									checked={false}
 									onCheckedChange={(checked) => toggleCodec(meta.value, checked)}
@@ -404,16 +339,16 @@
 			<!-- 3. 特殊格式支持 -->
 			<section class="space-y-2">
 				<h3 class="text-sm font-medium" data-glossary-ignore="true">特殊格式支持</h3>
-				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+				<div class="grid grid-cols-2 gap-2 lg:grid-cols-4">
 					<label
 						for="allow-dolby-video"
-						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors {store.noDolbyVideo
+						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors {store.noDolbyVideo
 							? 'opacity-65'
 							: ''}"
 						title="允许下载杜比视界流；无兼容显示设备建议关闭，避免画面偏色"
 						data-glossary-ignore="true"
 					>
-						<span class="text-sm font-medium" data-glossary-ignore="true">杜比视界</span>
+						<span class="truncate text-xs font-medium" data-glossary-ignore="true">杜比视界</span>
 						<Switch
 							id="allow-dolby-video"
 							checked={!store.noDolbyVideo}
@@ -423,13 +358,13 @@
 
 					<label
 						for="allow-dolby-audio"
-						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors {store.noDolbyAudio
+						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors {store.noDolbyAudio
 							? 'opacity-65'
 							: ''}"
 						title="允许下载杜比全景声；需要播放器支持 EAC-3 / Atmos 解码"
 						data-glossary-ignore="true"
 					>
-						<span class="text-sm font-medium" data-glossary-ignore="true">杜比全景声</span>
+						<span class="truncate text-xs font-medium" data-glossary-ignore="true">杜比全景声</span>
 						<Switch
 							id="allow-dolby-audio"
 							checked={!store.noDolbyAudio}
@@ -439,13 +374,13 @@
 
 					<label
 						for="allow-hdr"
-						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors {store.noHdr
+						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors {store.noHdr
 							? 'opacity-65'
 							: ''}"
 						title="允许下载高动态范围视频流；SDR 屏可按需关闭"
 						data-glossary-ignore="true"
 					>
-						<span class="text-sm font-medium" data-glossary-ignore="true">HDR 真彩</span>
+						<span class="truncate text-xs font-medium" data-glossary-ignore="true">HDR 真彩</span>
 						<Switch
 							id="allow-hdr"
 							checked={!store.noHdr}
@@ -455,13 +390,14 @@
 
 					<label
 						for="allow-hires"
-						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors {store.noHires
+						class="bg-muted/20 hover:bg-muted/35 flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors {store.noHires
 							? 'opacity-65'
 							: ''}"
 						title="允许下载 FLAC 无损音轨，音质最佳但文件体积较大"
 						data-glossary-ignore="true"
 					>
-						<span class="text-sm font-medium" data-glossary-ignore="true">Hi-Res 无损音频</span>
+						<span class="truncate text-xs font-medium" data-glossary-ignore="true">Hi-Res 无损</span
+						>
 						<Switch
 							id="allow-hires"
 							checked={!store.noHires}
@@ -470,20 +406,6 @@
 					</label>
 				</div>
 			</section>
-		</div>
-
-		<div
-			class="bg-muted/20 flex items-center justify-end border-t {isMobile
-				? 'px-4 py-3'
-				: 'px-6 py-3.5'}"
-		>
-			<Button
-				type="submit"
-				disabled={store.saving}
-				class="cursor-pointer {isMobile ? 'w-full' : 'min-w-[120px]'}"
-			>
-				{store.saving ? '保存中...' : '保存设置'}
-			</Button>
 		</div>
 	</form>
 </ResponsiveSheet>

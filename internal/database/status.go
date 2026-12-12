@@ -43,7 +43,6 @@ func (db *DB) Status(ctx context.Context) (Status, error) {
 		{Table: "page", Label: "B站分P"},
 		{Table: "video_source", Label: "B站视频源"},
 		{Table: "task_queue", Label: "任务队列"},
-		{Table: "ai_conversation_history", Label: "AI 对话历史"},
 		{Table: "image_proxy_cache", Label: "图片代理缓存"},
 		{Table: "config_changes", Label: "配置变更记录"},
 		{Table: "config_items", Label: "配置项"},
@@ -51,7 +50,6 @@ func (db *DB) Status(ctx context.Context) (Status, error) {
 		{Table: "favorite", Label: "收藏夹"},
 		{Table: "watch_later", Label: "稍后再看"},
 		{Table: "submission", Label: "UP主投稿"},
-		{Table: "collection_season_mapping", Label: "合集季度映射"},
 	}
 	for i := range status.Tables {
 		table := &status.Tables[i]

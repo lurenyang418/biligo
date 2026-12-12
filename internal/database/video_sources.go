@@ -34,8 +34,6 @@ type VideoSource struct {
 	CollectionID                    *int64        `json:"s_id"`
 	CollectionUpperID               *int64        `json:"m_id"`
 	CollectionType                  string        `json:"collection_type,omitempty"`
-	CollectionAggregateEnabled      bool          `json:"collection_aggregate_enabled"`
-	CollectionAggregateSeasonNumber *int32        `json:"collection_aggregate_season_number,omitempty"`
 	UpperID                         *int64        `json:"upper_id"`
 	SeasonID                        *string       `json:"season_id"`
 	MediaID                         *string       `json:"media_id"`
@@ -54,7 +52,6 @@ type VideoSource struct {
 	AudioOnly                       bool          `json:"audio_only"`
 	AudioOnlyM4AOnly                bool          `json:"audio_only_m4a_only"`
 	FlatFolder                      bool          `json:"flat_folder"`
-	SplitChaptersAfterDownload      bool          `json:"split_chapters_after_download"`
 	DownloadChargeVideos            bool          `json:"download_charge_videos"`
 	DownloadCover                   bool          `json:"download_cover"`
 	DownloadNFO                     bool          `json:"download_nfo"`
@@ -62,13 +59,6 @@ type VideoSource struct {
 	DownloadSubtitle                bool          `json:"download_subtitle"`
 	DownloadAISubtitle              bool          `json:"download_ai_subtitle"`
 	AISubtitleLanguage              string        `json:"ai_subtitle_language"`
-	AIRename                        bool          `json:"ai_rename"`
-	AIRenameVideoPrompt             string        `json:"ai_rename_video_prompt"`
-	AIRenameAudioPrompt             string        `json:"ai_rename_audio_prompt"`
-	AIRenameEnableMultiPage         bool          `json:"ai_rename_enable_multi_page"`
-	AIRenameEnableCollection        bool          `json:"ai_rename_enable_collection"`
-	AIRenameEnableBangumi           bool          `json:"ai_rename_enable_bangumi"`
-	AIRenameRenameParentDir         bool          `json:"ai_rename_rename_parent_dir"`
 	FilterOption                    *StreamFilter `json:"filter_option,omitempty"`
 	UseDynamicAPI                   *bool         `json:"use_dynamic_api,omitempty"`
 }
@@ -105,10 +95,8 @@ const commonSourceColumns = `id, path, enabled, CAST(latest_row_at AS TEXT),
 	blacklist_keywords, whitelist_keywords, keyword_case_sensitive,
 	min_duration_seconds, max_duration_seconds, published_after, published_before,
 	keyword_filters, keyword_filter_mode, audio_only, audio_only_m4a_only, flat_folder,
-	split_chapters_after_download, download_charge_videos, download_danmaku,
-	download_subtitle, download_ai_subtitle, ai_subtitle_language, ai_rename,
-	ai_rename_video_prompt, ai_rename_audio_prompt, ai_rename_enable_multi_page,
-	ai_rename_enable_collection, ai_rename_enable_bangumi, ai_rename_rename_parent_dir`
+	download_charge_videos, download_danmaku,
+	download_subtitle, download_ai_subtitle, ai_subtitle_language`
 
 func (db *DB) ListVideoSources(ctx context.Context) (VideoSources, error) {
 	result := VideoSources{
@@ -139,7 +127,7 @@ func (db *DB) ListVideoSources(ctx context.Context) (VideoSources, error) {
 		tail   string
 		target *[]VideoSource
 	}{
-		{sourceCollection, `name, s_id, m_id, collection.type, aggregate_enabled, aggregate_season_number FROM collection`, &result.Collection},
+		{sourceCollection, `name, s_id, m_id, collection.type FROM collection`, &result.Collection},
 		{sourceFavorite, `name, f_id FROM favorite`, &result.Favorite},
 		{sourceSubmission, `upper_name, upper_id, use_dynamic_api, selected_videos FROM submission`, &result.Submission},
 		{sourceWatchLater, `'稍后再看' FROM watch_later`, &result.WatchLater},
@@ -186,15 +174,14 @@ func readSourceRows(ctx context.Context, tx *sql.Tx, kind sourceKind, selectTail
 			&s.ID, &s.Path, &s.Enabled, &s.LatestRowAt, &s.ScanDeletedVideos, &s.ScanDeletedVideosOnce, &filter,
 			&blacklist, &whitelist, &s.CaseSensitive, &s.MinDurationSeconds, &s.MaxDurationSeconds, &s.PublishedAfter,
 			&s.PublishedBefore, &keywords, &s.KeywordFilterMode, &s.AudioOnly, &s.AudioOnlyM4AOnly, &s.FlatFolder,
-			&s.SplitChaptersAfterDownload, &s.DownloadChargeVideos, &s.DownloadDanmaku, &s.DownloadSubtitle,
-			&s.DownloadAISubtitle, &s.AISubtitleLanguage, &s.AIRename, &s.AIRenameVideoPrompt, &s.AIRenameAudioPrompt,
-			&s.AIRenameEnableMultiPage, &s.AIRenameEnableCollection, &s.AIRenameEnableBangumi, &s.AIRenameRenameParentDir,
+			&s.DownloadChargeVideos, &s.DownloadDanmaku, &s.DownloadSubtitle,
+			&s.DownloadAISubtitle, &s.AISubtitleLanguage,
 			&s.DownloadCover, &s.DownloadNFO,
 		}
 		fields = append(fields, &s.Name)
 		switch kind {
 		case sourceCollection:
-			fields = append(fields, &s.CollectionID, &s.CollectionUpperID, &collectionType, &s.CollectionAggregateEnabled, &s.CollectionAggregateSeasonNumber)
+			fields = append(fields, &s.CollectionID, &s.CollectionUpperID, &collectionType)
 		case sourceFavorite:
 			fields = append(fields, &s.FavoriteID)
 		case sourceSubmission:

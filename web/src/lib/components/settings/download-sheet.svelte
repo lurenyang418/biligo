@@ -6,6 +6,8 @@
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import LayersIcon from '@lucide/svelte/icons/layers';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import SaveIcon from '@lucide/svelte/icons/save';
 	import type { MainConfigStore } from '$lib/stores/settings/config.svelte';
 
 	interface Props {
@@ -23,10 +25,25 @@
 	{open}
 	{onOpenChange}
 	title="下载设置"
-	description="多线程下载、并发数量与 API 速率限制"
 	titleTooltip="控制下载并发、速率限制、任务执行方式和下载器行为。"
 	{isMobile}
 >
+	<Button
+		slot="header-actions"
+		type="button"
+		size="icon"
+		disabled={store.saving}
+		title={store.saving ? '保存中...' : '保存设置'}
+		aria-label={store.saving ? '保存中...' : '保存设置'}
+		class="h-8 w-8 cursor-pointer"
+		onclick={() => store.save()}
+	>
+		{#if store.saving}
+			<LoaderCircleIcon class="h-4 w-4 animate-spin" />
+		{:else}
+			<SaveIcon class="h-4 w-4" />
+		{/if}
+	</Button>
 	<form
 		onsubmit={(e) => {
 			e.preventDefault();
@@ -207,20 +224,6 @@
 					</div>
 				</div>
 			</div>
-		</div>
-
-		<div
-			class="bg-muted/20 flex items-center justify-end border-t {isMobile
-				? 'px-4 py-3'
-				: 'px-6 py-3.5'}"
-		>
-			<Button
-				type="submit"
-				disabled={store.saving}
-				class="cursor-pointer {isMobile ? 'w-full' : 'min-w-[120px]'}"
-			>
-				{store.saving ? '保存中...' : '保存设置'}
-			</Button>
 		</div>
 	</form>
 </ResponsiveSheet>

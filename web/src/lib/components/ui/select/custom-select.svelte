@@ -10,6 +10,7 @@
 
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { cn } from '$lib/utils.js';
 
@@ -42,7 +43,7 @@
 	$: selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 	$: listboxId = id ? `${id}-listbox` : generatedId;
 	$: activeOptionId = open && activeIndex >= 0 ? `${listboxId}-option-${activeIndex}` : undefined;
-	$: contentStyle = `top: ${top}px; width: ${width}px; max-height: ${currentMaxHeight}px;`;
+	$: contentStyle = `top: ${top}px; min-width: ${width}px; width: max-content; max-width: min(360px, calc(100vw - 16px)); max-height: ${currentMaxHeight}px;`;
 	$: wrapperClass = cn('relative inline-block align-middle w-full', extractWidthClasses(className));
 
 	function extractWidthClasses(classes: string) {
@@ -244,19 +245,20 @@
 			tabindex="-1"
 			style={contentStyle}
 			class={cn(
-				'border-border bg-background text-foreground absolute left-0 z-[100] overflow-y-auto rounded-md border py-1 shadow-xl outline-none',
+				'border-border bg-popover text-popover-foreground absolute left-0 z-[100] overflow-y-auto rounded-lg border p-1 shadow-lg outline-none',
 				dropdownReady ? 'animate-in fade-in-0 duration-75' : 'invisible',
 				contentClass
 			)}
 			onkeydown={handleKeydown}
 		>
 			{#each options as option, index (`${option.value}-${index}`)}
+				{@const isSelected = option.value === value}
 				<button
 					id={`${listboxId}-option-${index}`}
 					type="button"
 					role="option"
 					data-index={index}
-					aria-selected={option.value === value}
+					aria-selected={isSelected}
 					disabled={option.disabled}
 					title={option.title}
 					onclick={() => selectOption(option)}
@@ -264,14 +266,18 @@
 						if (!option.disabled) activeIndex = index;
 					}}
 					class={cn(
-						'flex min-h-9 w-full items-center px-3 py-2 text-left text-sm transition-colors outline-none',
+						'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 text-left whitespace-nowrap transition-colors outline-none',
+						size === 'sm' ? 'min-h-7 py-1 text-xs' : 'min-h-8 py-1.5 text-sm',
 						option.disabled && 'text-muted-foreground cursor-not-allowed opacity-60',
+						!option.disabled && isSelected && 'bg-accent/70 text-accent-foreground font-medium',
 						!option.disabled && index === activeIndex && 'bg-accent text-accent-foreground',
-						!option.disabled && option.value === value && 'bg-primary text-primary-foreground',
 						optionClass
 					)}
 				>
 					<span class="truncate">{option.label}</span>
+					{#if isSelected}
+						<CheckIcon class="h-3.5 w-3.5 shrink-0 opacity-80" />
+					{/if}
 				</button>
 			{/each}
 		</div>

@@ -7,7 +7,6 @@ export class SourceFormStore {
 	upId = $state('');
 	cover = $state('');
 	collectionType = $state('season');
-	collectionAggregateEnabled = $state(false);
 	downloadAllSeasons = $state(false);
 	isManualInput = $state(false);
 
@@ -17,7 +16,6 @@ export class SourceFormStore {
 		this.upId = '';
 		this.cover = '';
 		this.collectionType = 'season';
-		this.collectionAggregateEnabled = false;
 		this.downloadAllSeasons = false;
 		this.isManualInput = false;
 	}

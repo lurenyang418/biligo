@@ -16,6 +16,7 @@ import (
 const mediaMetadataVersion = "media-metadata-v1"
 const chapterCatalogVersion = "chapter-catalog-v1"
 const chapterSeasonVersion = "chapter-season-v1"
+const groupChaptersVersion = "group-chapters-v1"
 const catalogVersion = "catalog-v1"
 const submissionCatalogVersion = "submission-catalog-v1"
 const collectionCatalogVersion = "collection-catalog-v1"
@@ -109,9 +110,6 @@ var collectionCatalogSchema string
 //go:embed migrations/submission_catalog_v1.sql
 var submissionCatalogSchema string
 
-//go:embed migrations/chapter_catalog_v1.sql
-var chapterCatalogSchema string
-
 //go:embed migrations/media_metadata_v1.sql
 var mediaMetadataSchema string
 
@@ -131,15 +129,6 @@ func (db *DB) InitializeCatalog(ctx context.Context) error {
 	}
 	defer tx.Rollback()
 	if err := applyCatalogMigration(ctx, tx, catalogVersion, catalogSchema); err != nil {
-		return err
-	}
-	if err := applyCatalogMigration(ctx, tx, chapterCatalogVersion, chapterCatalogSchema); err != nil {
-		return err
-	}
-	if err := applyCatalogMigration(ctx, tx, chapterSeasonVersion, "ALTER TABLE biligo_page_chapters ADD COLUMN series_dir TEXT NOT NULL DEFAULT ''"); err != nil {
-		return err
-	}
-	if err := applyCatalogMigration(ctx, tx, groupChaptersVersion, groupChaptersSchema); err != nil {
 		return err
 	}
 	if err := applyCatalogMigration(ctx, tx, playStreamCacheVersion, playStreamCacheSchema); err != nil {
@@ -257,7 +246,6 @@ type FavoriteOptions struct {
 	AudioOnly        bool            `json:"audio_only"`
 	AudioOnlyM4AOnly bool            `json:"audio_only_m4a_only"`
 	FlatFolder       bool            `json:"flat_folder"`
-	SplitChapters    bool            `json:"split_chapters_after_download"`
 	Charge           *bool           `json:"download_charge_videos"`
 	Cover            *bool           `json:"download_cover"`
 	NFO              *bool           `json:"download_nfo"`
@@ -265,13 +253,6 @@ type FavoriteOptions struct {
 	Subtitle         *bool           `json:"download_subtitle"`
 	AISubtitle       *bool           `json:"download_ai_subtitle"`
 	SubtitleLanguage string          `json:"ai_subtitle_language"`
-	AIRename         bool            `json:"ai_rename"`
-	VideoPrompt      string          `json:"ai_rename_video_prompt"`
-	AudioPrompt      string          `json:"ai_rename_audio_prompt"`
-	RenameMultiPage  bool            `json:"ai_rename_enable_multi_page"`
-	RenameCollection bool            `json:"ai_rename_enable_collection"`
-	RenameBangumi    bool            `json:"ai_rename_enable_bangumi"`
-	RenameParent     bool            `json:"ai_rename_rename_parent_dir"`
 }
 
 type ScanSource struct {
@@ -283,9 +264,8 @@ type ScanSource struct {
 }
 
 type CollectionOptions struct {
-	Ref       bilibili.CollectionRef
-	Cover     *string
-	Aggregate bool
+	Ref   bilibili.CollectionRef
+	Cover *string
 }
 
 type SubmissionOptions struct {
@@ -349,9 +329,9 @@ func (db *DB) createScanSource(ctx context.Context, kind ScanSourceKind, fid int
 		args = nil
 		duplicate = ErrWatchLaterExists
 	case CollectionKind:
-		prefix, values = "s_id,m_id,type,name,cover,aggregate_enabled,episode_order_strategy,", "SELECT ?,?,?,?,?,?,1,"
+		prefix, values = "s_id,m_id,type,name,cover,aggregate_enabled,episode_order_strategy,", "SELECT ?,?,?,?,?,0,1,"
 		suffix = " WHERE NOT EXISTS(SELECT 1 FROM collection WHERE s_id=? AND m_id=? AND type=?)"
-		args = []any{collection.Ref.SID, collection.Ref.MID, collection.Ref.Type, name, collection.Cover, collection.Aggregate}
+		args = []any{collection.Ref.SID, collection.Ref.MID, collection.Ref.Type, name, collection.Cover}
 		suffixArgs = []any{collection.Ref.SID, collection.Ref.MID, collection.Ref.Type}
 		duplicate = ErrCollectionExists
 	case SubmissionKind:
@@ -383,17 +363,15 @@ func (db *DB) createScanSource(ctx context.Context, kind ScanSourceKind, fid int
 		created = legacyTimestamp(time.Now().Unix())
 	}
 	args = append(args, path, created, filter, keywords, options.KeywordMode,
-		options.AudioOnly, options.AudioOnlyM4AOnly, options.FlatFolder, options.SplitChapters, options.Charge,
+		options.AudioOnly, options.AudioOnlyM4AOnly, options.FlatFolder, options.Charge,
 		options.Cover, options.NFO, options.Danmaku,
-		options.Subtitle, options.AISubtitle, language, options.AIRename, options.VideoPrompt, options.AudioPrompt,
-		options.RenameMultiPage, options.RenameCollection, options.RenameBangumi, options.RenameParent)
+		options.Subtitle, options.AISubtitle, language)
 	args = append(args, suffixArgs...)
 	var id int32
 	err = tx.QueryRowContext(ctx, `INSERT INTO `+kind.table()+`(`+prefix+`path,created_at,latest_row_at,scan_deleted_videos,enabled,filter_option,keyword_filters,keyword_filter_mode,
-        audio_only,audio_only_m4a_only,flat_folder,split_chapters_after_download,download_charge_videos,download_cover,download_nfo,download_danmaku,
-        download_subtitle,download_ai_subtitle,ai_subtitle_language,ai_rename,ai_rename_video_prompt,ai_rename_audio_prompt,
-        ai_rename_enable_multi_page,ai_rename_enable_collection,ai_rename_enable_bangumi,ai_rename_rename_parent_dir)
-        `+values+`?,?,'',0,1,?,?,?,?,?,?,?,COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),?,?,?,?,?,?,?,?`+suffix+" RETURNING id",
+        audio_only,audio_only_m4a_only,flat_folder,download_charge_videos,download_cover,download_nfo,download_danmaku,
+        download_subtitle,download_ai_subtitle,ai_subtitle_language)
+        `+values+`?,?,'',0,1,?,?,?,?,?,?,COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),?`+suffix+" RETURNING id",
 		args...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, duplicate
@@ -601,7 +579,7 @@ func (db *DB) SaveSourceVideo(ctx context.Context, job Task, kind ScanSourceKind
 			args = append(args, page.Dimension.Width)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO page(`+columns+`) VALUES(`+values+`)
-			ON CONFLICT(video_id,pid) DO UPDATE SET name=CASE WHEN EXISTS(SELECT 1 FROM biligo_page_chapters WHERE page_id=page.id) THEN page.name ELSE excluded.name END,
+			ON CONFLICT(video_id,pid) DO UPDATE SET name=excluded.name,
 			cid=CASE WHEN page.path IS NOT NULL THEN page.cid ELSE excluded.cid END,
 			height=CASE WHEN page.path IS NOT NULL THEN page.height ELSE excluded.height END,
             duration=CASE WHEN page.path IS NOT NULL THEN page.duration ELSE excluded.duration END,

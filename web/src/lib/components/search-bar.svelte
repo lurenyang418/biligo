@@ -1,9 +1,9 @@
 <script lang="ts">
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import XIcon from '@lucide/svelte/icons/x';
 	import * as Input from '$lib/components/ui/input/index.js';
-	import { Button } from '$lib/components/ui/button/index.js';
 
-	export let placeholder: string = '搜索视频..';
+	export let placeholder: string = '搜索视频...';
 	export let value: string = '';
 	export let onSearch: ((query: string) => void) | undefined = undefined;
 
@@ -13,6 +13,11 @@
 		}
 	}
 
+	function handleClear() {
+		value = '';
+		handleSearch();
+	}
+
 	function handleKeydown(event: KeyboardEvent) {
 		if (event.key === 'Enter') {
 			handleSearch();
@@ -20,23 +25,26 @@
 	}
 </script>
 
-<div class="flex w-full items-center space-x-2">
-	<div class="relative min-w-0 flex-1">
-		<SearchIcon class="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
-		<Input.Root
-			type="text"
-			{placeholder}
-			bind:value
-			onkeydown={handleKeydown}
-			class="text-foreground dark:text-foreground h-11 pl-10"
-		/>
-	</div>
-	<Button
-		onclick={handleSearch}
-		size="default"
-		class="h-11 flex-shrink-0 cursor-pointer px-4 sm:px-8"
-	>
-		<span class="hidden sm:inline">搜索</span>
-		<SearchIcon class="h-4 w-4 sm:hidden" />
-	</Button>
+<div class="relative w-full">
+	<SearchIcon
+		class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+	/>
+	<Input.Root
+		type="text"
+		{placeholder}
+		bind:value
+		onkeydown={handleKeydown}
+		class="text-foreground dark:text-foreground h-9 pr-8 pl-9 text-sm"
+	/>
+	{#if value}
+		<button
+			type="button"
+			class="text-muted-foreground hover:text-foreground absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer p-0.5 transition-colors"
+			title="清空搜索"
+			aria-label="清空搜索"
+			onclick={handleClear}
+		>
+			<XIcon class="h-3.5 w-3.5" />
+		</button>
+	{/if}
 </div>

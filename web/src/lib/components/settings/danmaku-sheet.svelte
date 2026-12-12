@@ -4,7 +4,9 @@
 	import { Label } from '$lib/components/ui/label';
 	import { Switch } from '$lib/components/ui/switch';
 	import ResponsiveSheet from '$lib/components/responsive-sheet.svelte';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import SaveIcon from '@lucide/svelte/icons/save';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import TypeIcon from '@lucide/svelte/icons/type';
 	import type { MainConfigStore } from '$lib/stores/settings/config.svelte';
@@ -35,10 +37,25 @@
 	{open}
 	{onOpenChange}
 	title="弹幕设置"
-	description="弹幕外观样式、轨道排布与分阶段增量更新"
 	titleTooltip="配置弹幕文件的显示样式、布局参数和同步策略。"
 	{isMobile}
 >
+	<Button
+		slot="header-actions"
+		type="button"
+		size="icon"
+		disabled={store.saving}
+		title={store.saving ? '保存中...' : '保存设置'}
+		aria-label={store.saving ? '保存中...' : '保存设置'}
+		class="h-8 w-8 cursor-pointer"
+		onclick={() => store.save()}
+	>
+		{#if store.saving}
+			<LoaderCircleIcon class="h-4 w-4 animate-spin" />
+		{:else}
+			<SaveIcon class="h-4 w-4" />
+		{/if}
+	</Button>
 	<form
 		onsubmit={(e) => {
 			e.preventDefault();
@@ -471,20 +488,6 @@
 					</div>
 				</div>
 			</section>
-		</div>
-
-		<div
-			class="bg-muted/20 flex items-center justify-end border-t {isMobile
-				? 'px-4 py-3'
-				: 'px-6 py-3.5'}"
-		>
-			<Button
-				type="submit"
-				disabled={store.saving}
-				class="cursor-pointer {isMobile ? 'w-full' : 'min-w-[120px]'}"
-			>
-				{store.saving ? '保存中...' : '保存设置'}
-			</Button>
 		</div>
 	</form>
 </ResponsiveSheet>

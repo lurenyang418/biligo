@@ -22,42 +22,6 @@ type libraryGroup struct {
 func libraryGroupForPage(ctx context.Context, db *database.DB, page database.DownloadPage, meta database.PageMediaMetadata,
 	root, mediaPath string,
 ) (libraryGroup, error) {
-	if page.ChapterEndMS > 0 {
-		if page.ChapterSeriesDir == "" {
-			return libraryGroup{}, nil
-		}
-		seriesDir, ok := downloadLibraryPath(root, page.ChapterSeriesDir)
-		seasonDir := filepath.Dir(mediaPath)
-		if !ok || seriesDir == "." || filepath.Dir(seasonDir) != seriesDir {
-			return libraryGroup{}, nil
-		}
-		group := libraryGroup{SeriesDir: seriesDir, SeasonDir: seasonDir, Title: meta.VideoTitle, ID: page.BVID,
-			SeriesCover: meta.Cover, Season: 1, Episode: page.PID}
-		if page.ChapterFirstEpisode > 0 {
-			season, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(seasonDir), "Season "))
-			if err != nil || season < 1 {
-				return libraryGroup{}, nil
-			}
-			media, err := db.NamingMedia(ctx, page)
-			if err != nil {
-				return libraryGroup{}, err
-			}
-			group.Title, group.Season, group.Episode = filepath.Base(seriesDir), season, page.ChapterFirstEpisode+page.PID-1
-			if page.CollectionID > 0 {
-				group.ID = fmt.Sprintf("collection-up-%d", media.CollectionMID)
-				group.SeasonTitle, group.SeasonCover = media.CollectionTitle, media.CollectionCover
-			} else {
-				group.ID = fmt.Sprintf("submission-up-%d", media.SubmissionMID)
-				group.SeasonTitle, group.SeasonCover = media.SubmissionSeasonTitle, media.SubmissionCover
-			}
-			if group.SeasonCover != "" {
-				group.SeriesCover = group.SeasonCover
-			}
-		} else if filepath.Base(seasonDir) != "Season 01" {
-			return libraryGroup{}, nil
-		}
-		return group, nil
-	}
 	if page.Flat || (!meta.MultiPage && !meta.Collection && page.EpisodeType != database.BangumiKind.EpisodeType()) {
 		return libraryGroup{}, nil
 	}
@@ -93,13 +57,6 @@ func libraryGroupForPage(ctx context.Context, db *database.DB, page database.Dow
 		} else {
 			group.ID = fmt.Sprintf("bangumi-%d", media.SourceID)
 		}
-	case media.CollectionAggregate:
-		group.Title, group.Episode = filepath.Base(layout.SeriesDir), max(1, media.Episode)
-		group.ID = fmt.Sprintf("collection-up-%d", media.CollectionMID)
-		group.SeasonCover, group.SeasonTitle = media.CollectionCover, media.CollectionTitle
-		if media.CollectionCover != "" {
-			group.SeriesCover = media.CollectionCover
-		}
 	case settings.SubmissionSeasonal() && media.SubmissionGroup:
 		group.Title, group.ID = filepath.Base(layout.SeriesDir), fmt.Sprintf("submission-up-%d", media.SubmissionMID)
 		group.Season, group.Episode = max(1, media.SubmissionSeason), max(1, media.SubmissionEpisode)
@@ -116,15 +73,6 @@ func libraryGroupForPage(ctx context.Context, db *database.DB, page database.Dow
 	}
 	if group.Title == "" {
 		group.Title = filepath.Base(group.SeriesDir)
-	}
-	if page.GroupChapterKey != "" && (media.CollectionAggregate || settings.SubmissionSeasonal() && media.SubmissionGroup) {
-		plan, err := db.GroupChapterPlan(ctx, page)
-		if err != nil {
-			return libraryGroup{}, err
-		}
-		if plan.First > 0 {
-			group.Episode = plan.First
-		}
 	}
 	return group, nil
 }

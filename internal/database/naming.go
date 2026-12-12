@@ -42,7 +42,6 @@ func (db *DB) NamingMedia(ctx context.Context, page DownloadPage) (naming.Media,
 	}
 	var pubtime, favtime string
 	var height int32
-	var aggregateSeason int
 	upper := "0"
 	if db.LegacyCatalog {
 		upper = "COALESCE(v.upper_id,0)"
@@ -56,42 +55,26 @@ func (db *DB) NamingMedia(ctx context.Context, page DownloadPage) (naming.Media,
 				(SELECT count(*) FROM video other WHERE other.source_id=v.source_id AND other.source_type=1 AND
 					COALESCE(other.season_number,1)=COALESCE(v.season_number,1) AND other.id<=v.id))
 		WHEN v.collection_id IS NOT NULL THEN
-			COALESCE(CASE WHEN c.aggregate_enabled=1 THEN NULLIF(v.episode_number,0) END,
-				(SELECT count(*) FROM video other WHERE other.collection_id=v.collection_id AND other.id<=v.id))
+			(SELECT count(*) FROM video other WHERE other.collection_id=v.collection_id AND other.id<=v.id)
 		ELSE 1 END,
 		v.source_type IS 1 AND EXISTS (
 			SELECT 1 FROM video other WHERE other.source_type=1 AND other.source_id=v.source_id AND other.id<>v.id
 				AND other.episode_number=v.episode_number
 				AND CASE WHEN v.season_id IS NOT NULL AND other.season_id IS NOT NULL THEN other.season_id=v.season_id
 					ELSE COALESCE(other.season_number,1)=COALESCE(v.season_number,1) END),
-		COALESCE(c.aggregate_enabled,0),COALESCE(c.m_id,0),COALESCE(c.aggregate_season_number,0)
+		COALESCE(c.m_id,0)
 		FROM page p JOIN video v ON v.id=p.video_id
 		LEFT JOIN video_source s ON s.id=v.source_id AND s.type=v.source_type
 		LEFT JOIN collection c ON c.id=v.collection_id WHERE p.id=?`, page.ID).
 		Scan(&result.Title, &result.PageTitle, &result.Author, &pubtime, &favtime, &result.Season, &result.MultiPage,
 			&result.Collection, &result.Series, &result.CollectionTitle, &result.CollectionCover, &result.SeriesID,
 			&result.SourceID, &height, &result.Category, &result.UpperID, &result.Episode, &result.EpisodeVariant,
-			&result.CollectionAggregate, &result.CollectionMID, &aggregateSeason)
+			&result.CollectionMID)
 	if err != nil {
 		return result, err
 	}
 	if height > 0 {
 		result.Resolution = strconv.Itoa(int(height)) + "p"
-	}
-	result.CollectionAggregate = result.CollectionAggregate && page.EpisodeType == 0
-	if result.CollectionAggregate {
-		result.Season = max(1, aggregateSeason)
-		var additional int
-		err := db.SQL.QueryRowContext(ctx, `SELECT
-			(SELECT count(*) FROM page sibling WHERE sibling.video_id=v.id AND sibling.pid<p.pid)
-			+ COALESCE((SELECT sum(max(0,(SELECT count(*) FROM page part WHERE part.video_id=earlier.id)-1))
-				FROM video earlier WHERE earlier.collection_id=v.collection_id AND earlier.deleted=0
-				AND CASE WHEN v.episode_number>0 THEN earlier.episode_number<v.episode_number ELSE earlier.id<v.id END),0)
-			FROM page p JOIN video v ON v.id=p.video_id WHERE p.id=?`, page.ID).Scan(&additional)
-		if err != nil {
-			return result, err
-		}
-		result.Episode += additional
 	}
 	if page.SubmissionID > 0 {
 		if err := db.submissionNaming(ctx, page, &result); err != nil {

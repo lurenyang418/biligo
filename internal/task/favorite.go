@@ -39,25 +39,12 @@ func SourceSyncHandler(db *database.DB, client *bilibili.Client, kind database.S
 		if err != nil {
 			return err
 		}
-		var aggregation database.CollectionAggregation
-		if kind == database.CollectionKind {
-			aggregation, err = db.CollectionAggregation(ctx, source.ID)
-			if err != nil {
-				return err
-			}
-			if err := resolveCollectionSeason(ctx, db, client, credentials, job, source.ID, aggregation); err != nil {
-				return err
-			}
-		}
-
 		known, err := db.SyncedSourceVideos(ctx, kind, source.ID)
 		if err != nil {
 			return err
 		}
 		var latest, done int64
 		seen := make(map[string]bool)
-		var collectionOrder []bilibili.FavoriteVideo
-		canonical := make(map[string]string)
 		downloadAfterOrder := make(map[string]bool)
 		remaining := maps.Clone(source.Submission.Selected)
 		firstPage, offset := 1, ""
@@ -98,7 +85,7 @@ func SourceSyncHandler(db *database.DB, client *bilibili.Client, kind database.S
 			if !autoDownload {
 				return nil
 			}
-			if aggregation.Enabled || seasonalSubmission {
+			if seasonalSubmission {
 				downloadAfterOrder[bvid] = true
 				return nil
 			}
@@ -124,9 +111,6 @@ func SourceSyncHandler(db *database.DB, client *bilibili.Client, kind database.S
 			if err := db.SaveSourceVideo(ctx, job, kind, source, item, video, pages); err != nil {
 				return err
 			}
-			if aggregation.Enabled && key != video.BVID {
-				canonical[key] = video.BVID
-			}
 			if err := queueDownload(video.BVID); err != nil {
 				return err
 			}
@@ -137,7 +121,7 @@ func SourceSyncHandler(db *database.DB, client *bilibili.Client, kind database.S
 		if err := progress(done, -1); err != nil {
 			return err
 		}
-		pager, err := sourcePager(ctx, client, credentials, kind, source, offset, aggregation)
+		pager, err := sourcePager(ctx, client, credentials, kind, source, offset)
 		if err != nil {
 			return err
 		}
@@ -145,9 +129,6 @@ func SourceSyncHandler(db *database.DB, client *bilibili.Client, kind database.S
 			folder, err := pager(ctx, pageNumber)
 			if err != nil {
 				return err
-			}
-			if aggregation.Enabled {
-				collectionOrder = append(collectionOrder, folder.Videos...)
 			}
 			var pageDigest [32]byte
 			firstItem := 0
@@ -163,7 +144,7 @@ func SourceSyncHandler(db *database.DB, client *bilibili.Client, kind database.S
 					offset, pageNumber, done, latest = "", 0, 0, 0
 					remaining = maps.Clone(source.Submission.Selected)
 					clear(downloadAfterOrder)
-					pager, err = sourcePager(ctx, client, credentials, kind, source, offset, aggregation)
+					pager, err = sourcePager(ctx, client, credentials, kind, source, offset)
 					if err != nil {
 						return err
 					}
@@ -249,19 +230,6 @@ func SourceSyncHandler(db *database.DB, client *bilibili.Client, kind database.S
 				return err
 			}
 			if !folder.More || !source.Submission.UseDynamic && remaining != nil && len(remaining) == 0 && pastSubscription {
-				if aggregation.Enabled {
-					ordered := collectionEpisodeKeys(collectionOrder, aggregation, canonical)
-					if err := db.RecordCollectionEpisodeOrder(ctx, job, source.ID, ordered); err != nil {
-						return err
-					}
-					for _, bvid := range ordered {
-						if downloadAfterOrder[bvid] {
-							if err := db.QueueAutomaticPageDownloads(ctx, job, kind, source.ID, bvid); err != nil {
-								return err
-							}
-						}
-					}
-				}
 				// A selected historical upload may no longer appear in the feed.
 				for _, bvid := range slices.Sorted(maps.Keys(remaining)) {
 					if _, exists := known[bvid]; exists && (!seasonalSubmission || membershipKeys[bvid] != nil) {
@@ -332,10 +300,10 @@ func readSourceVideo(ctx context.Context, client *bilibili.Client, cred bilibili
 	return video, nil
 }
 
-func sourcePager(ctx context.Context, client *bilibili.Client, credential bilibili.Credential, kind database.ScanSourceKind, source database.ScanSource, offset string, aggregation database.CollectionAggregation) (func(context.Context, int) (bilibili.FavoritePage, error), error) {
+func sourcePager(ctx context.Context, client *bilibili.Client, credential bilibili.Credential, kind database.ScanSourceKind, source database.ScanSource, offset string) (func(context.Context, int) (bilibili.FavoritePage, error), error) {
 	switch kind {
 	case database.CollectionKind:
-		return client.CollectionPager(ctx, credential, source.Collection, aggregation.Enabled, aggregation.OldestFirst)
+		return client.CollectionPager(ctx, credential, source.Collection, false, false)
 	case database.SubmissionKind:
 		if source.Submission.UseDynamic {
 			return client.SubmissionDynamicPager(ctx, credential, source.Submission.UID, offset)

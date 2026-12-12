@@ -34,7 +34,7 @@ func TestAudioDownloadEmbedsCoverBeforePublication(t *testing.T) {
 		missingCover bool
 		linked       bool
 	}{
-		{name: "single M4A"}, {name: "chapter M4As", split: true},
+		{name: "single M4A"},
 		{name: "optional cover failure", missingCover: true}, {name: "recover published inode", linked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -333,14 +333,6 @@ func testDownloadThroughWorkerToLocalPlayback(t *testing.T, kind database.ScanSo
 	if segmented && result.Duration < 1900*time.Millisecond {
 		t.Fatalf("expected both segments in output, got duration %v", result.Duration)
 	}
-
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest("GET", "/api/videos/stream/1", nil)
-	req.Header.Set("Range", "bytes=0-11")
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != 206 || !bytes.Contains(rec.Body.Bytes(), []byte("ftyp")) {
-		t.Fatalf("local playback failed: %d %s", rec.Code, rec.Body)
-	}
 }
 
 func TestSubtitleRetryKeepsExistingMedia(t *testing.T) {

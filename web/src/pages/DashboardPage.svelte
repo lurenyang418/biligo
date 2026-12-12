@@ -4,11 +4,9 @@
 	import { Progress } from '$lib/components/ui/progress/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Chart from '$lib/components/ui/chart/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
-	import MyChartTooltip from '$lib/components/custom/my-chart-tooltip.svelte';
-	import { BarChart } from 'layerchart';
 	import { setBreadcrumb } from '$lib/stores/breadcrumb';
+	import { resolve } from '$lib/router';
 	import { toast } from 'svelte-sonner';
 	import api from '$lib/api';
 	import { wsManager } from '$lib/ws';
@@ -42,9 +40,8 @@
 	import MemoryStickIcon from '@lucide/svelte/icons/memory-stick';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import CheckCircleIcon from '@lucide/svelte/icons/check-circle';
-	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import PauseIcon from '@lucide/svelte/icons/pause';
-	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import XCircleIcon from '@lucide/svelte/icons/x-circle';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -64,7 +61,6 @@
 	let loadingTaskControl = false;
 	let loadingLatestIngests = false;
 	let loadingTaskRefresh = false;
-	let showIngestSheet = false;
 	let showDownloadsSheet = false;
 	type IngestView = 'latest' | 'recent';
 	let ingestView: IngestView = 'latest';
@@ -100,12 +96,16 @@
 		return formatTimestampOrFallback(timeStr, BEIJING_TIMEZONE, 'time', timeStr ?? '-');
 	}
 
-	// 从路径提取番剧名称（备用方案，当 series_name 不可用时）
+	function formatShortDay(day: string): string {
+		// 支持 YYYY-MM-DD -> MM-DD
+		const parts = day.split('-');
+		if (parts.length === 3) return `${parts[1]}-${parts[2]}`;
+		return day;
+	}
+
 	function extractSeriesNameFromPath(path: string): string {
 		if (!path) return '番剧';
-		// 处理 Windows 和 Unix 路径分隔符
 		const parts = path.replace(/\\/g, '/').split('/');
-		// 返回最后一个非空的文件夹名
 		for (let i = parts.length - 1; i >= 0; i--) {
 			const part = parts[i].trim();
 			if (part && !part.includes('.')) {
@@ -115,7 +115,6 @@
 		return '番剧';
 	}
 
-	// 获取显示用的系列名称（优先使用 series_name，否则从路径提取）
 	function getDisplaySeriesName(item: LatestIngestItem): string {
 		if (item.series_name) {
 			return item.series_name;
@@ -123,13 +122,11 @@
 		return extractSeriesNameFromPath(item.path);
 	}
 
-	// 处理登录成功
 	function handleLoginSuccess() {
 		isAuthenticated = true;
 		loadInitialData();
 	}
 
-	// 处理初始设置完成
 	function handleSetupComplete() {
 		needsInitialSetup = false;
 		checkingSetup = true;
@@ -140,7 +137,6 @@
 		});
 	}
 
-	// 检查是否需要初始设置
 	async function checkInitialSetup() {
 		try {
 			const storedToken = localStorage.getItem('auth_token');
@@ -155,7 +151,6 @@
 						isAuthenticated = false;
 					}
 				} catch {
-					console.log('无法检查后端状态，显示初始设置');
 					needsInitialSetup = true;
 				}
 				checkingSetup = false;
@@ -220,7 +215,6 @@
 		latestIngests = response.data.items || [];
 	}
 
-	// 加载任务控制状态
 	async function loadTaskControlStatus() {
 		try {
 			const response = await api.getTaskControlStatus();
@@ -230,7 +224,6 @@
 		}
 	}
 
-	// 暂停所有任务
 	async function pauseAllTasks() {
 		if (loadingTaskControl) return;
 
@@ -248,7 +241,6 @@
 		}
 	}
 
-	// 恢复所有任务
 	async function resumeAllTasks() {
 		if (loadingTaskControl) return;
 
@@ -266,7 +258,6 @@
 		}
 	}
 
-	// 任务刷新（触发立即扫描/下载，不等待下一次定时触发）
 	async function refreshTasks() {
 		if (loadingTaskRefresh) return;
 
@@ -279,7 +270,6 @@
 		if (response.data.success) {
 			toast.success(response.data.message);
 			await loadTaskControlStatus();
-			// 刷新后同步刷新首页数据
 			await loadDashboard();
 			await loadIngests();
 		} else {
@@ -289,26 +279,19 @@
 
 	async function loadInitialData() {
 		subscribeLiveStatus();
-		// 加载任务控制状态
 		await loadTaskControlStatus();
-		// 加载仪表盘数据
 		await loadDashboard();
-		// 加载最新入库
 		await loadIngests('latest');
-		// 加载当前下载进度
 		await loadDownloads();
 	}
 
-	// 下载进度百分比（0-100），总大小未知时返回 0
 	function downloadPercent(item: DownloadProgressItem): number {
 		if (item.total_bytes <= 0) return 0;
 		return Math.min(100, Math.round((item.downloaded_bytes / item.total_bytes) * 100));
 	}
 
-	// 卡片只显示第一个正在下载的任务，其余点「⋯」在弹窗里看
 	$: primaryDownload = downloads.length > 0 ? downloads[0] : null;
 
-	// 剩余时间可读化
 	function formatEta(seconds: number): string {
 		if (seconds < 60) return `${seconds} 秒`;
 		const minutes = Math.floor(seconds / 60);
@@ -318,7 +301,6 @@
 		return `${hours} 小时${minutes % 60 > 0 ? ` ${minutes % 60} 分` : ''}`;
 	}
 
-	// 加载当前下载进度
 	async function loadDownloads() {
 		try {
 			const response = await api.getDownloadsProgress();
@@ -365,7 +347,6 @@
 		}
 	});
 
-	// 计算系统资源使用率
 	$: diskUsagePercent =
 		sysInfo && sysInfo.total_disk > 0
 			? Math.min(
@@ -379,15 +360,55 @@
 			: 0;
 	$: cpuUsagePercent = sysInfo ? Math.min(100, Math.max(0, sysInfo.used_cpu)) : 0;
 
-	// 近七日新增视频
-	const videoChartConfig = {
-		bilibili: { label: '新增视频', color: 'var(--color-sky-600)' }
-	} satisfies Chart.ChartConfig;
-	type DayMultiCount = { day: string; bilibili: number };
-	let dayMultiCounts: DayMultiCount[] = [];
-	$: dayMultiCounts = dashboardData
-		? dashboardData.videos_by_day.map(({ day, cnt }) => ({ day, bilibili: cnt }))
+	$: isPaused = Boolean(taskControlStatus?.is_paused);
+	$: isScanning = Boolean(taskStatus?.is_running || dashboardData?.monitoring_status.is_scanning);
+	$: lastScanTime = taskStatus?.last_finish || dashboardData?.monitoring_status.last_scan_time;
+	$: nextScanTime = taskStatus?.next_run || dashboardData?.monitoring_status.next_scan_time;
+
+	$: sourceSummary = dashboardData
+		? [
+				{
+					label: '收藏夹',
+					icon: HeartIcon,
+					enabled: dashboardData.enabled_favorites,
+					total: dashboardData.total_favorites
+				},
+				{
+					label: '合集',
+					icon: FolderIcon,
+					enabled: dashboardData.enabled_collections,
+					total: dashboardData.total_collections
+				},
+				{
+					label: '投稿',
+					icon: UserIcon,
+					enabled: dashboardData.enabled_submissions,
+					total: dashboardData.total_submissions
+				},
+				{
+					label: '稍后再看',
+					icon: ClockIcon,
+					enabled: dashboardData.enable_watch_later ? dashboardData.total_watch_later : 0,
+					total: dashboardData.total_watch_later
+				},
+				{
+					label: '番剧',
+					icon: TvIcon,
+					enabled: dashboardData.enabled_bangumi,
+					total: dashboardData.total_bangumi
+				},
+				{
+					label: '课程',
+					icon: GraduationCapIcon,
+					enabled: dashboardData.enabled_pugv,
+					total: dashboardData.total_pugv
+				}
+			]
 		: [];
+
+	$: dayStats = dashboardData?.videos_by_day ?? [];
+	$: totalWeekVideos = dayStats.reduce((sum, item) => sum + item.cnt, 0);
+	$: maxDayVideos = Math.max(1, ...dayStats.map((item) => item.cnt));
 </script>
 
 <svelte:head>
@@ -406,39 +427,101 @@
 {:else if !isAuthenticated}
 	<AuthLogin on:login-success={handleLoginSuccess} />
 {:else}
-	<div class="space-y-4">
-		{#if loading}
+	<div class="space-y-3.5">
+		{#if loading && !dashboardData}
 			<Loading />
 		{:else}
-			<!-- 第一行：系统资源 + 当前监听 -->
-			<div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-				<Card class="gap-3 py-4 lg:col-span-1">
-					<CardHeader class="flex flex-row items-center justify-between space-y-0 px-4">
-						<CardTitle
-							class="text-sm font-medium"
-							title="显示当前磁盘可用空间、内存和 CPU 使用情况"
+			<!-- 顶部唯一运行状态栏 -->
+			<div
+				class="bg-card flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 shadow-sm"
+			>
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+					<div class="flex items-center gap-2">
+						<span
+							class="h-2 w-2 rounded-full {isPaused
+								? 'bg-destructive'
+								: isScanning
+									? 'bg-primary animate-pulse'
+									: 'bg-emerald-500'}"
+						></span>
+						<span class="text-foreground text-sm font-medium">
+							{isPaused ? '任务已暂停' : isScanning ? '正在扫描中' : '运行正常 · 等待下次扫描'}
+						</span>
+					</div>
+					<div class="text-muted-foreground flex items-center gap-3 tabular-nums">
+						<span
+							>上次 <strong class="text-foreground/90 font-medium"
+								>{formatTime(lastScanTime)}</strong
+							></span
 						>
-							系统资源
-						</CardTitle>
+						<span class="opacity-40">·</span>
+						<span
+							>下次 <strong class="text-foreground/90 font-medium"
+								>{formatTime(nextScanTime)}</strong
+							></span
+						>
+					</div>
+				</div>
+
+				<div class="flex items-center gap-1.5">
+					{#if taskControlStatus}
+						<Button
+							size="icon"
+							variant={isPaused ? 'default' : 'outline'}
+							onclick={isPaused ? resumeAllTasks : pauseAllTasks}
+							disabled={loadingTaskControl}
+							class="h-8 w-8 cursor-pointer {isPaused
+								? ''
+								: 'hover:border-destructive/50 hover:text-destructive'}"
+							title={isPaused ? '恢复扫描与下载任务' : '暂停扫描与下载任务'}
+							aria-label={isPaused ? '恢复任务' : '暂停任务'}
+						>
+							{#if loadingTaskControl}
+								<LoaderCircleIcon class="h-4 w-4 animate-spin" />
+							{:else if isPaused}
+								<PlayIcon class="h-4 w-4" />
+							{:else}
+								<PauseIcon class="h-4 w-4" />
+							{/if}
+						</Button>
+					{/if}
+					<Button
+						size="icon"
+						variant="outline"
+						onclick={refreshTasks}
+						disabled={loadingTaskRefresh}
+						class="h-8 w-8 cursor-pointer"
+						title="立即触发新一轮扫描并刷新"
+						aria-label="立即扫描"
+					>
+						<RefreshCwIcon class="h-4 w-4 {loadingTaskRefresh ? 'animate-spin' : ''}" />
+					</Button>
+				</div>
+			</div>
+
+			<!-- 第一行：3 列等宽核心指标卡 -->
+			<div class="grid gap-3 md:grid-cols-3">
+				<!-- 1. 系统资源 -->
+				<Card class="gap-3 py-4">
+					<CardHeader class="flex flex-row items-center justify-between space-y-0 px-4">
+						<CardTitle class="text-sm font-medium">系统资源</CardTitle>
 						<HardDriveIcon class="text-muted-foreground h-4 w-4" />
 					</CardHeader>
 					<CardContent class="px-4">
 						{#if sysInfo}
 							<div class="space-y-3">
-								<!-- 存储空间 -->
 								<div class="space-y-1.5">
 									<div class="flex items-baseline justify-between gap-2">
 										<div class="text-lg font-bold tabular-nums">
 											{formatBytes(sysInfo.available_disk)} 可用
 										</div>
 										<div class="text-muted-foreground text-xs tabular-nums">
-											共 {formatBytes(sysInfo.total_disk)} · {diskUsagePercent.toFixed(1)}%
+											{diskUsagePercent.toFixed(1)}% / {formatBytes(sysInfo.total_disk)}
 										</div>
 									</div>
 									<Progress value={diskUsagePercent} class="h-1.5" />
 								</div>
 
-								<!-- 内存与 CPU（并排两列） -->
 								<div class="grid grid-cols-2 gap-3 border-t pt-2.5">
 									<div class="space-y-1" title="进程占用 {formatBytes(sysInfo.process_memory)}">
 										<div class="flex items-center justify-between text-xs">
@@ -474,475 +557,280 @@
 						{/if}
 					</CardContent>
 				</Card>
-				<Card class="gap-3 py-4 lg:col-span-2">
+
+				<!-- 2. 监听源分布 -->
+				<Card class="gap-3 py-4">
 					<CardHeader class="flex flex-row items-center justify-between space-y-0 px-4">
-						<CardTitle
-							class="text-sm font-medium"
-							title="显示当前监听的视频源状态、下次扫描时间和监听统计"
-						>
-							当前监听
-						</CardTitle>
-						<DatabaseIcon class="text-muted-foreground h-4 w-4" />
+						<CardTitle class="text-sm font-medium">监听源</CardTitle>
+						<div class="flex items-center gap-1.5">
+							{#if dashboardData}
+								<a href={resolve('/video-sources')} class="hover:opacity-80">
+									<Badge variant="secondary" class="h-5 px-2 text-xs tabular-nums">
+										{dashboardData.monitoring_status.active_sources} / {dashboardData
+											.monitoring_status.total_sources}
+									</Badge>
+								</a>
+							{/if}
+							<DatabaseIcon class="text-muted-foreground h-4 w-4" />
+						</div>
 					</CardHeader>
 					<CardContent class="px-4">
 						{#if dashboardData}
-							<div class="space-y-2.5">
-								<!-- 监听状态 -->
-								<div class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-									<div class="flex items-center gap-2">
-										{#if taskControlStatus && taskControlStatus.is_paused}
-											<Badge variant="destructive">已停止</Badge>
-										{:else if dashboardData.monitoring_status.is_scanning}
-											<Badge>扫描中</Badge>
-										{:else}
-											<Badge variant="outline">等待中</Badge>
-										{/if}
-									</div>
-									<div class="flex items-center gap-2">
-										<div class="text-muted-foreground text-xs">下次扫描</div>
-										<div class="text-xs font-medium tabular-nums">
-											{formatTime(dashboardData.monitoring_status.next_scan_time)}
-										</div>
-										<Button
-											size="sm"
-											variant="outline"
-											onclick={() => {
-												loadDashboard();
-												loadIngests();
-											}}
-											class="h-7 px-2.5 text-xs"
-											title="刷新首页数据"
-										>
-											<RefreshCwIcon class="h-3.5 w-3.5 lg:mr-1.5" />
-											<span class="hidden lg:inline">刷新</span>
-										</Button>
-									</div>
-								</div>
-
-								<!-- 扫描摘要 -->
-								<div class="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-									<div class="flex items-center justify-between">
-										<span class="text-muted-foreground text-xs">监听源</span>
-										<Badge variant="outline" class="px-1.5 py-0 text-xs">
-											{dashboardData.monitoring_status.active_sources} / {dashboardData
-												.monitoring_status.total_sources}
-										</Badge>
-									</div>
-									<div class="flex items-center justify-between">
-										<span class="text-muted-foreground text-xs">上次扫描</span>
-										<span class="text-muted-foreground text-xs tabular-nums">
-											{formatTime(dashboardData.monitoring_status.last_scan_time)}
+							<div class="grid grid-cols-2 gap-2">
+								{#each sourceSummary as item (item.label)}
+									{@const active = item.enabled > 0}
+									<a
+										href={resolve('/video-sources')}
+										class="flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs transition-colors {active
+											? 'border-primary/25 bg-accent/55 text-foreground font-medium'
+											: 'bg-muted/20 text-muted-foreground hover:bg-muted/40 opacity-65'}"
+									>
+										<span class="flex items-center gap-1.5 truncate">
+											<svelte:component this={item.icon} class="h-3.5 w-3.5 shrink-0" />
+											<span class="truncate">{item.label}</span>
 										</span>
-									</div>
-									<div class="flex items-center justify-between">
-										<span class="text-muted-foreground text-xs">未启用</span>
-										<span class="text-muted-foreground text-xs tabular-nums">
-											{dashboardData.monitoring_status.inactive_sources}
+										<span class="shrink-0 font-mono text-[11px] tabular-nums">
+											{item.enabled}/{item.total}
 										</span>
-									</div>
-								</div>
-
-								<div class="grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-2.5 lg:grid-cols-3">
-									<div class="flex items-center justify-between">
-										<div class="flex items-center gap-1.5">
-											<HeartIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span class="text-xs">收藏夹</span>
-										</div>
-										<Badge variant="outline" class="px-1.5 py-0 text-xs"
-											>{dashboardData.enabled_favorites} / {dashboardData.total_favorites}</Badge
-										>
-									</div>
-									<div class="flex items-center justify-between">
-										<div class="flex items-center gap-1.5">
-											<FolderIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span class="text-xs">合集 / 列表</span>
-										</div>
-										<Badge variant="outline" class="px-1.5 py-0 text-xs"
-											>{dashboardData.enabled_collections} / {dashboardData.total_collections}</Badge
-										>
-									</div>
-									<div class="flex items-center justify-between">
-										<div class="flex items-center gap-1.5">
-											<UserIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span class="text-xs">投稿</span>
-										</div>
-										<Badge variant="outline" class="px-1.5 py-0 text-xs"
-											>{dashboardData.enabled_submissions} / {dashboardData.total_submissions}</Badge
-										>
-									</div>
-									<div class="flex items-center justify-between">
-										<div class="flex items-center gap-1.5">
-											<ClockIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span class="text-xs">稍后再看</span>
-										</div>
-										<Badge variant="outline" class="px-1.5 py-0 text-xs">
-											{dashboardData.enable_watch_later
-												? `启用 (${dashboardData.total_watch_later})`
-												: `禁用 (${dashboardData.total_watch_later})`}
-										</Badge>
-									</div>
-									<div class="flex items-center justify-between">
-										<div class="flex items-center gap-1.5">
-											<TvIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span class="text-xs">番剧</span>
-										</div>
-										<Badge variant="outline" class="px-1.5 py-0 text-xs"
-											>{dashboardData.enabled_bangumi} / {dashboardData.total_bangumi}</Badge
-										>
-									</div>
-									<div class="flex items-center justify-between">
-										<div class="flex items-center gap-1.5">
-											<GraduationCapIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span class="text-xs">课程</span>
-										</div>
-										<Badge variant="outline" class="px-1.5 py-0 text-xs"
-											>{dashboardData.enabled_pugv} / {dashboardData.total_pugv}</Badge
-										>
-									</div>
-								</div>
+									</a>
+								{/each}
 							</div>
 						{:else}
 							<Loading size="sm" align="start" textClass="text-sm" />
+						{/if}
+					</CardContent>
+				</Card>
+
+				<!-- 3. 实时下载 -->
+				<Card class="gap-3 py-4">
+					<CardHeader class="flex flex-row items-center justify-between space-y-0 px-4">
+						<CardTitle class="text-sm font-medium">
+							实时下载{downloads.length > 0 ? `（${downloads.length}）` : ''}
+						</CardTitle>
+						<div class="flex items-center gap-1">
+							{#if downloads.length > 0}
+								<Button
+									size="icon"
+									variant="ghost"
+									class="h-6 w-6 cursor-pointer"
+									title="查看全部下载"
+									aria-label="查看全部下载"
+									onclick={() => (showDownloadsSheet = true)}
+								>
+									<MoreHorizontalIcon class="h-4 w-4" />
+								</Button>
+							{/if}
+							<CloudDownloadIcon class="text-muted-foreground h-4 w-4" />
+						</div>
+					</CardHeader>
+					<CardContent class="flex flex-1 flex-col justify-center px-4">
+						{#if primaryDownload}
+							<div class="bg-muted/25 space-y-2 rounded-lg border p-2.5">
+								<div class="flex items-center justify-between gap-2">
+									<span class="truncate text-xs font-medium" title={primaryDownload.title}>
+										{primaryDownload.title}
+									</span>
+									{#if primaryDownload.phase}
+										<Badge variant="secondary" class="shrink-0 px-1.5 py-0 text-[10px]">
+											{primaryDownload.phase}
+										</Badge>
+									{/if}
+								</div>
+								<div class="flex items-center gap-2">
+									<Progress value={downloadPercent(primaryDownload)} class="h-1.5 flex-1" />
+									<span
+										class="text-muted-foreground w-9 shrink-0 text-right text-[11px] tabular-nums"
+									>
+										{primaryDownload.total_bytes > 0
+											? `${downloadPercent(primaryDownload)}%`
+											: '--'}
+									</span>
+								</div>
+								<div
+									class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-[11px] tabular-nums"
+								>
+									<span
+										>{formatBytes(primaryDownload.downloaded_bytes)}{primaryDownload.total_bytes > 0
+											? ` / ${formatBytes(primaryDownload.total_bytes)}`
+											: ''}</span
+									>
+									{#if primaryDownload.speed_bps > 0}
+										<span>{formatSpeed(primaryDownload.speed_bps)}</span>
+									{/if}
+									{#if primaryDownload.eta_seconds}
+										<span>约 {formatEta(primaryDownload.eta_seconds)}</span>
+									{/if}
+								</div>
+							</div>
+						{:else}
+							<div
+								class="text-muted-foreground flex flex-col items-center justify-center gap-1 py-4 text-center"
+							>
+								<span class="text-xs font-medium">当前空闲，无下载任务</span>
+								{#if taskStatus?.last_run}
+									<span class="text-[11px] tabular-nums opacity-75">
+										上次运行 {formatTime(taskStatus.last_run)}
+									</span>
+								{/if}
+							</div>
 						{/if}
 					</CardContent>
 				</Card>
 			</div>
 
-			<!-- 第二行：入库概览 + 下载任务状态 -->
-			<div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-				<Card class="max-w-full gap-3 overflow-hidden py-4 lg:col-span-2">
+			<!-- 第二行：左栏近七日入库趋势 + 右栏最新入库/最近处理 -->
+			<div class="grid gap-3 lg:grid-cols-5">
+				<!-- 近七日入库趋势 -->
+				<Card class="gap-3 py-4 lg:col-span-3">
 					<CardHeader class="flex flex-row items-center justify-between space-y-0 px-4">
-						<CardTitle class="text-sm font-medium" title="显示近七日新增视频统计">
-							入库概览
-						</CardTitle>
-						<VideoIcon class="text-muted-foreground h-4 w-4" />
-					</CardHeader>
-					<CardContent class="px-4">
-						{#if dayMultiCounts.length > 0}
-							<div class="mb-2.5 flex items-center justify-between gap-2 text-xs">
-								<span class="text-muted-foreground">近七日新增视频</span>
-								<span class="font-medium tabular-nums">
-									{dayMultiCounts.reduce((sum, v) => sum + v.bilibili, 0)}&nbsp;个
-								</span>
-							</div>
-							<Chart.Container config={videoChartConfig} class="h-[180px] w-full">
-								<BarChart
-									data={dayMultiCounts}
-									x="day"
-									axis="x"
-									series={[
-										{
-											key: 'bilibili',
-											label: '新增视频',
-											color: videoChartConfig.bilibili.color
-										}
-									]}
-									props={{
-										bars: {
-											stroke: 'none',
-											rounded: 'all',
-											radius: 6,
-											initialHeight: 0
-										},
-										highlight: { area: { fill: 'none' } },
-										xAxis: { format: () => '' }
-									}}
-								>
-									{#snippet tooltip()}
-										<MyChartTooltip indicator="line" />
-									{/snippet}
-								</BarChart>
-							</Chart.Container>
-						{:else}
-							<div class="text-muted-foreground flex h-[180px] items-center justify-center text-sm">
-								暂无视频统计数据
-							</div>
-						{/if}
-
-						<div
-							class="mt-3 flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between"
-						>
-							<span class="text-xs font-medium">入库记录</span>
-							<div class="flex flex-wrap gap-2">
-								<Button
-									size="sm"
-									variant="outline"
-									onclick={() => {
-										loadIngests('latest');
-										showIngestSheet = true;
-									}}
-									class="h-7 px-2.5 text-xs"
-									title="查看最新入库记录"
-								>
-									<VideoIcon class="mr-1.5 h-3.5 w-3.5" />
-									最新入库
-								</Button>
-								<Button
-									size="sm"
-									variant="outline"
-									onclick={() => {
-										loadIngests('recent');
-										showIngestSheet = true;
-									}}
-									class="h-7 px-2.5 text-xs"
-									title="查看最近处理记录"
-								>
-									<ClockIcon class="mr-1.5 h-3.5 w-3.5" />
-									最近处理
-								</Button>
-							</div>
+						<CardTitle class="text-sm font-medium">近 7 日新增视频</CardTitle>
+						<div class="flex items-center gap-2">
+							<Badge variant="secondary" class="h-5 px-2 text-xs tabular-nums">
+								共 {totalWeekVideos} 个
+							</Badge>
+							<VideoIcon class="text-muted-foreground h-4 w-4" />
 						</div>
-					</CardContent>
-				</Card>
-				<Card class="max-w-full gap-3 py-4 md:col-span-1">
-					<CardHeader class="flex flex-row items-center justify-between space-y-0 px-4">
-						<CardTitle class="text-sm font-medium" title="显示下载与扫描任务的运行状态和控制入口">
-							下载任务状态
-						</CardTitle>
-						<CloudDownloadIcon class="text-muted-foreground h-4 w-4" />
 					</CardHeader>
 					<CardContent class="px-4">
-						{#if taskStatus}
-							<div class="space-y-3">
-								<div class="grid grid-cols-1 gap-2.5">
-									<div class="flex items-center justify-between text-xs">
-										<span class="text-muted-foreground">当前任务状态</span>
-										{#if taskControlStatus && taskControlStatus.is_paused}
-											<Badge variant="destructive" class="px-1.5 py-0 text-xs">已停止</Badge>
-										{:else if taskStatus.is_running}
-											<Badge class="px-1.5 py-0 text-xs">扫描中</Badge>
-										{:else}
-											<Badge variant="outline" class="px-1.5 py-0 text-xs">等待中</Badge>
-										{/if}
-									</div>
-									<div class="flex items-center justify-between text-xs">
-										<div class="flex items-center gap-1.5">
-											<PlayIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span>开始运行</span>
-										</div>
-										<span class="text-muted-foreground tabular-nums">
-											{formatTime(taskStatus.last_run)}
-										</span>
-									</div>
-									<div class="flex items-center justify-between text-xs">
-										<div class="flex items-center gap-1.5">
-											<CheckCircleIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span>运行结束</span>
-										</div>
-										<span class="text-muted-foreground tabular-nums">
-											{formatTime(taskStatus.last_finish)}
-										</span>
-									</div>
-									<div class="flex items-center justify-between text-xs">
-										<div class="flex items-center gap-1.5">
-											<CalendarIcon class="text-muted-foreground h-3.5 w-3.5" />
-											<span>下次运行</span>
-										</div>
-										<span class="text-muted-foreground tabular-nums">
-											{formatTime(taskStatus.next_run)}
-										</span>
-									</div>
+						{#if dayStats.length > 0}
+							<div class="relative pt-4">
+								<!-- 水平参考线 -->
+								<div
+									class="pointer-events-none absolute inset-x-0 top-4 bottom-6 flex flex-col justify-between"
+								>
+									<div class="border-border/50 border-t border-dashed"></div>
+									<div class="border-border/50 border-t border-dashed"></div>
+									<div class="border-border/60 border-t"></div>
 								</div>
 
-								<!-- 正在下载实时进度 -->
-								<div class="space-y-2 border-t pt-2.5">
-									<div class="flex items-center justify-between">
-										<span class="text-sm"
-											>正在下载{downloads.length > 0 ? `（${downloads.length}）` : ''}</span
-										>
-										{#if downloads.length > 0}
-											<Button
-												size="sm"
-												variant="ghost"
-												class="h-6 w-6 p-0"
-												title="查看全部下载"
-												onclick={() => (showDownloadsSheet = true)}
-											>
-												<MoreHorizontalIcon class="h-4 w-4" />
-											</Button>
-										{/if}
-									</div>
-									{#if primaryDownload}
-										<div class="hover:bg-muted/40 rounded-md border p-2 transition-colors">
-											<div class="flex items-center justify-between gap-2">
-												<span class="truncate text-xs font-medium" title={primaryDownload.title}>
-													{primaryDownload.title}
-												</span>
-												{#if primaryDownload.phase}
-													<Badge variant="secondary" class="shrink-0 px-1.5 py-0 text-[10px]">
-														{primaryDownload.phase}
-													</Badge>
+								<!-- 7 天柱状图 -->
+								<div class="relative z-10 flex h-48 items-end justify-around gap-2 px-1">
+									{#each dayStats as item (item.day)}
+										{@const heightPct =
+											item.cnt > 0 ? Math.max(8, Math.round((item.cnt / maxDayVideos) * 100)) : 0}
+										<div class="group flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+											<div class="flex w-full flex-1 flex-col items-center justify-end">
+												{#if item.cnt > 0}
+													<span
+														class="text-muted-foreground group-hover:text-foreground mb-1 text-[11px] font-medium tabular-nums transition-colors"
+													>
+														{item.cnt}
+													</span>
+													<div
+														class="bg-primary/85 group-hover:bg-primary w-full max-w-9 rounded-t-md transition-all"
+														style="height: {heightPct}%;"
+														title="{item.day}：新增 {item.cnt} 个视频"
+													></div>
+												{:else}
+													<div
+														class="bg-muted/60 h-1 w-full max-w-9 rounded-full"
+														title="{item.day}：新增 0 个视频"
+													></div>
 												{/if}
 											</div>
-											<div class="mt-1.5 flex items-center gap-2">
-												<Progress value={downloadPercent(primaryDownload)} class="h-1.5 flex-1" />
-												<span class="text-muted-foreground w-10 shrink-0 text-right text-[10px]">
-													{primaryDownload.total_bytes > 0
-														? `${downloadPercent(primaryDownload)}%`
-														: '--'}
-												</span>
-											</div>
-											<div
-												class="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 text-[10px]"
-											>
-												<span
-													>{formatBytes(
-														primaryDownload.downloaded_bytes
-													)}{primaryDownload.total_bytes > 0
-														? ` / ${formatBytes(primaryDownload.total_bytes)}`
-														: ''}</span
-												>
-												{#if primaryDownload.speed_bps > 0}<span
-														>{formatSpeed(primaryDownload.speed_bps)}</span
-													>{/if}
-												{#if primaryDownload.eta_seconds}<span
-														>剩余约 {formatEta(primaryDownload.eta_seconds)}</span
-													>{/if}
-											</div>
+											<span class="text-muted-foreground text-[11px] tabular-nums">
+												{formatShortDay(item.day)}
+											</span>
 										</div>
-									{:else}
-										<div class="text-muted-foreground text-xs">当前无下载任务</div>
-									{/if}
+									{/each}
 								</div>
-
-								<!-- 任务控制按钮 -->
-								{#if taskControlStatus}
-									<div class="grid grid-cols-2 gap-2">
-										<Button
-											size="sm"
-											variant={taskControlStatus.is_paused ? 'default' : 'destructive'}
-											onclick={taskControlStatus.is_paused ? resumeAllTasks : pauseAllTasks}
-											disabled={loadingTaskControl}
-											class="w-full"
-											title={taskControlStatus.is_paused
-												? '恢复所有下载和扫描任务'
-												: '停止所有下载和扫描任务'}
-										>
-											{#if loadingTaskControl}
-												<SettingsIcon class="mr-2 h-4 w-4 animate-spin" />
-												处理中...
-											{:else if taskControlStatus.is_paused}
-												<PlayIcon class="mr-2 h-4 w-4" />
-												恢复任务
-											{:else}
-												<PauseIcon class="mr-2 h-4 w-4" />
-												停止任务
-											{/if}
-										</Button>
-
-										<Button
-											size="sm"
-											variant="outline"
-											onclick={refreshTasks}
-											disabled={loadingTaskRefresh}
-											class="w-full"
-											title="立即刷新任务（触发新一轮扫描/下载）"
-										>
-											{#if loadingTaskRefresh}
-												<SettingsIcon class="mr-2 h-4 w-4 animate-spin" />
-												刷新中...
-											{:else}
-												<RefreshCwIcon class="mr-2 h-4 w-4" />
-												任务刷新
-											{/if}
-										</Button>
-									</div>
-								{/if}
 							</div>
 						{:else}
-							<Loading size="sm" align="start" textClass="text-sm" />
+							<div class="text-muted-foreground flex h-48 items-center justify-center text-xs">
+								暂无近 7 日统计数据
+							</div>
+						{/if}
+					</CardContent>
+				</Card>
+
+				<!-- 最新入库 / 最近处理直出列表 -->
+				<Card class="gap-3 py-4 lg:col-span-2">
+					<CardHeader class="flex flex-row items-center justify-between space-y-0 px-4">
+						<div class="flex items-center gap-1 rounded-lg border p-0.5 text-xs">
+							<button
+								type="button"
+								class="cursor-pointer rounded-md px-2.5 py-1 transition-colors {ingestView ===
+								'latest'
+									? 'bg-accent text-accent-foreground font-medium'
+									: 'text-muted-foreground hover:text-foreground'}"
+								onclick={() => loadIngests('latest')}
+							>
+								最新入库
+							</button>
+							<button
+								type="button"
+								class="cursor-pointer rounded-md px-2.5 py-1 transition-colors {ingestView ===
+								'recent'
+									? 'bg-accent text-accent-foreground font-medium'
+									: 'text-muted-foreground hover:text-foreground'}"
+								onclick={() => loadIngests('recent')}
+							>
+								最近处理
+							</button>
+						</div>
+						<Button
+							size="icon"
+							variant="ghost"
+							onclick={() => loadIngests()}
+							disabled={loadingLatestIngests}
+							class="h-7 w-7 cursor-pointer"
+							title="刷新列表"
+							aria-label="刷新列表"
+						>
+							<RefreshCwIcon class="h-3.5 w-3.5 {loadingLatestIngests ? 'animate-spin' : ''}" />
+						</Button>
+					</CardHeader>
+					<CardContent class="px-4">
+						{#if loadingLatestIngests && latestIngests.length === 0}
+							<Loading size="sm" align="start" textClass="text-xs" />
+						{:else if latestIngests.length === 0}
+							<EmptyState
+								title={`暂无${getIngestViewTitle()}记录`}
+								class="border-0 bg-transparent py-10"
+							/>
+						{:else}
+							<div class="divide-y">
+								{#each latestIngests.slice(0, 5) as item (item.video_id)}
+									<a
+										href={resolve(`/video/${item.video_id}`)}
+										class="hover:bg-muted/40 -mx-2 flex items-center justify-between gap-2.5 rounded-lg px-2 py-2 transition-colors"
+									>
+										<div class="min-w-0 flex-1">
+											<div class="truncate text-xs font-medium" title={item.video_name}>
+												{item.video_name}
+											</div>
+											<div
+												class="text-muted-foreground mt-0.5 flex items-center gap-1.5 truncate text-[11px]"
+											>
+												<span class="truncate">
+													{item.upper_name && item.upper_name.trim() !== ''
+														? item.upper_name
+														: getDisplaySeriesName(item)}
+												</span>
+												<span>·</span>
+												<span class="shrink-0 tabular-nums">{item.ingested_at}</span>
+											</div>
+										</div>
+										<div class="shrink-0" title={item.status}>
+											{#if item.status === 'success'}
+												<CheckCircleIcon class="h-4 w-4 text-emerald-500" />
+											{:else if item.status === 'deleted'}
+												<Trash2Icon class="h-4 w-4 text-amber-500" />
+											{:else if item.status === 'pending'}
+												<ClockIcon class="h-4 w-4 text-sky-500" />
+											{:else}
+												<XCircleIcon class="h-4 w-4 text-rose-500" />
+											{/if}
+										</div>
+									</a>
+								{/each}
+							</div>
 						{/if}
 					</CardContent>
 				</Card>
 			</div>
 		{/if}
 	</div>
-
-	<!-- 入库记录 Dialog 弹窗 -->
-	<Dialog.Root bind:open={showIngestSheet}>
-		<Dialog.Content class="sm:max-w-2xl">
-			<Dialog.Header>
-				<Dialog.Title class="flex items-center justify-between pr-8">
-					<span>{getIngestViewTitle()}</span>
-					<Button
-						size="sm"
-						variant="ghost"
-						onclick={() => loadIngests()}
-						disabled={loadingLatestIngests}
-						class="h-7 px-2"
-						title="刷新"
-					>
-						{#if loadingLatestIngests}
-							<SettingsIcon class="h-4 w-4 animate-spin" />
-						{:else}
-							<RefreshCwIcon class="h-4 w-4" />
-						{/if}
-					</Button>
-				</Dialog.Title>
-			</Dialog.Header>
-			<div class="mt-3 max-h-[60vh] space-y-2 overflow-auto">
-				{#if latestIngests.length === 0}
-					<EmptyState
-						title={`暂无${getIngestViewTitle()}记录`}
-						class="border-0 bg-transparent py-8"
-					/>
-				{:else}
-					{#each latestIngests as item (item.video_id)}
-						<div class="hover:bg-muted/30 rounded-lg border p-3 transition-colors">
-							<div class="flex items-start justify-between gap-3">
-								<div class="min-w-0 flex-1">
-									<div class="flex items-center gap-2">
-										<div class="truncate font-medium" title={item.video_name}>
-											{item.video_name}
-										</div>
-									</div>
-									<div class="text-muted-foreground mt-1 flex flex-wrap items-center gap-2 text-xs">
-										{#if item.upper_name && item.upper_name.trim() !== ''}
-											<span>{item.upper_name}</span>
-										{:else}
-											<span class="text-primary/70">{getDisplaySeriesName(item)}</span>
-										{/if}
-										<span>·</span>
-										<span>{item.ingested_at}</span>
-										{#if item.download_speed_bps && item.download_speed_bps > 0}
-											<span>·</span>
-											<span>{formatSpeed(item.download_speed_bps)}</span>
-										{/if}
-									</div>
-									<div class="text-muted-foreground mt-1 truncate text-xs" title={item.path}>
-										📁 {item.path}
-									</div>
-								</div>
-								<div class="shrink-0">
-									{#if item.status === 'success'}
-										<div class="flex items-center gap-1 text-xs text-emerald-600">
-											<CheckCircleIcon class="h-4 w-4" />
-											<span class="hidden sm:inline">成功</span>
-										</div>
-									{:else if item.status === 'deleted'}
-										<div class="flex items-center gap-1 text-xs text-amber-600">
-											<Trash2Icon class="h-4 w-4" />
-											<span class="hidden sm:inline">已删除</span>
-										</div>
-									{:else if item.status === 'pending'}
-										<div class="flex items-center gap-1 text-xs text-sky-600">
-											<ClockIcon class="h-4 w-4" />
-											<span class="hidden sm:inline">处理中</span>
-										</div>
-									{:else}
-										<div class="flex items-center gap-1 text-xs text-rose-600">
-											<XCircleIcon class="h-4 w-4" />
-											<span class="hidden sm:inline">失败</span>
-										</div>
-									{/if}
-								</div>
-							</div>
-						</div>
-					{/each}
-				{/if}
-			</div>
-		</Dialog.Content>
-	</Dialog.Root>
 
 	<!-- 全部下载 Dialog 弹窗 -->
 	<Dialog.Root bind:open={showDownloadsSheet}>

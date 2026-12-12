@@ -123,7 +123,6 @@ func TestBiliQRSessionPersistsOnlyAfterConfirmation(t *testing.T) {
 		req.Header.Set("Authorization", token)
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, req)
-		assertDocumentedResponse(t, s, method, strings.SplitN(path, "?", 2)[0], rec)
 		return rec
 	}
 	path := "/api/auth/qr/generate"
