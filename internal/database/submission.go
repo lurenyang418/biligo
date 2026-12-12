@@ -55,20 +55,25 @@ func (db *DB) SetSubmissionSelection(ctx context.Context, id int32, selected []s
 	if db.ReadOnly {
 		return ErrCatalogReadOnly
 	}
-	var raw any
-	if len(selected) != 0 {
-		encoded, _ := json.Marshal(selected)
-		raw = string(encoded)
-	}
 	tx, err := db.SQL.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	var enabled bool
-	err = tx.QueryRowContext(ctx, `UPDATE submission SET selected_videos=?,next_scan_at=NULL,no_update_streak=0
-		WHERE id=? RETURNING enabled`, raw, id).Scan(&enabled)
+	var metaRaw []byte
+	err = tx.QueryRowContext(ctx, `SELECT enabled, meta_json FROM source WHERE id=? AND kind=?`, id, string(SubmissionKind)).Scan(&enabled, &metaRaw)
 	if err != nil {
+		return err
+	}
+	meta := decodeSourceMeta(metaRaw)
+	if len(selected) != 0 {
+		meta.SelectedVideos = selected
+	} else {
+		meta.SelectedVideos = nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE source SET meta_json=?, no_update_streak=0 WHERE id=? AND kind=?`,
+		encodeSourceMeta(meta), id, string(SubmissionKind)); err != nil {
 		return err
 	}
 	if err := replaceSourceScan(ctx, tx, SubmissionKind, id, enabled); err != nil {
@@ -79,12 +84,23 @@ func (db *DB) SetSubmissionSelection(ctx context.Context, id int32, selected []s
 
 func updateSubmissionScanMode(ctx context.Context, tx *sql.Tx, id int32, dynamic bool) error {
 	var enabled bool
-	err := tx.QueryRowContext(ctx, `UPDATE submission SET use_dynamic_api=?,next_scan_at=NULL,no_update_streak=0
-		WHERE id=? AND use_dynamic_api<>? RETURNING enabled`, dynamic, id, dynamic).Scan(&enabled)
+	var metaRaw []byte
+	err := tx.QueryRowContext(ctx, `SELECT enabled, meta_json FROM source WHERE id=? AND kind=?`, id, string(SubmissionKind)).Scan(&enabled, &metaRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	meta := decodeSourceMeta(metaRaw)
+	current := meta.UseDynamicAPI != nil && *meta.UseDynamicAPI
+	if current == dynamic {
+		return nil
+	}
+	d := dynamic
+	meta.UseDynamicAPI = &d
+	if _, err := tx.ExecContext(ctx, `UPDATE source SET meta_json=?, no_update_streak=0 WHERE id=? AND kind=?`,
+		encodeSourceMeta(meta), id, string(SubmissionKind)); err != nil {
 		return err
 	}
 	return replaceSourceScan(ctx, tx, SubmissionKind, id, enabled)

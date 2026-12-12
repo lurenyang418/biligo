@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -28,13 +27,6 @@ type sourceMediaPath struct {
 	videoPath       string
 	pageID          sql.NullInt64
 	pagePath, image sql.NullString
-}
-
-func sourceVideoScope(kind ScanSourceKind) string {
-	if kind.EpisodeType() != 0 {
-		return "video.source_id=? AND video.source_type=" + strconv.Itoa(kind.EpisodeType())
-	}
-	return "video." + kind.videoKey() + "=?"
 }
 
 func (db *DB) ResetSourcePath(ctx context.Context, kind ScanSourceKind, id int32, mediaDir, destination string, move, clean bool) (SourcePathReset, error) {
@@ -59,12 +51,11 @@ func (db *DB) ResetSourcePath(ctx context.Context, kind ScanSourceKind, id int32
 		return result, err
 	}
 	defer tx.Rollback()
-	where := " WHERE id=?" + kind.sourceScope()
-	if err := tx.QueryRowContext(ctx, "SELECT path FROM "+kind.table()+where, id).Scan(&result.OldPath); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT path FROM source WHERE id=? AND kind=?", id, string(kind)).Scan(&result.OldPath); err != nil {
 		return result, err
 	}
 	if !move {
-		_, err := tx.ExecContext(ctx, "UPDATE "+kind.table()+" SET path=?"+where, newPath, id)
+		_, err := tx.ExecContext(ctx, "UPDATE source SET path=? WHERE id=? AND kind=?", newPath, id, string(kind))
 		if err != nil {
 			return result, err
 		}
@@ -82,7 +73,7 @@ func (db *DB) ResetSourcePath(ctx context.Context, kind ScanSourceKind, id int32
 		return result, err
 	}
 	defer root.Close()
-	paths, err := listSourceMediaPaths(ctx, tx, kind, id)
+	paths, err := listSourceMediaPaths(ctx, tx, id)
 	if err != nil {
 		return result, err
 	}
@@ -91,7 +82,7 @@ func (db *DB) ResetSourcePath(ctx context.Context, kind ScanSourceKind, id int32
 	if err := relocation.apply(ctx, tx, paths, kind, id); err != nil {
 		return result, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE "+kind.table()+" SET path=?"+where, newPath, id); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE source SET path=? WHERE id=? AND kind=?", newPath, id, string(kind)); err != nil {
 		return result, err
 	}
 	if err := relocation.sync(); err != nil {
@@ -108,9 +99,9 @@ func (db *DB) ResetSourcePath(ctx context.Context, kind ScanSourceKind, id int32
 	return result, nil
 }
 
-func listSourceMediaPaths(ctx context.Context, tx *sql.Tx, kind ScanSourceKind, id int32) ([]sourceMediaPath, error) {
+func listSourceMediaPaths(ctx context.Context, tx *sql.Tx, id int32) ([]sourceMediaPath, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT video.id,video.path,page.id,page.path,page.image
-		FROM video LEFT JOIN page ON page.video_id=video.id WHERE `+sourceVideoScope(kind)+` ORDER BY video.id,page.id`, id)
+		FROM video LEFT JOIN page ON page.video_id=video.id WHERE video.source_id=? ORDER BY video.id,page.id`, id)
 	if err != nil {
 		return nil, err
 	}

@@ -21,8 +21,8 @@ func TestOneShotSourceScanRestoresOnlyConfirmedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,enabled) VALUES(1,42,1),(2,43,1);
-		INSERT INTO video(id,bvid,name,favorite_id,deleted,valid) VALUES
+		INSERT INTO source(id,kind,external_key,enabled,meta_json) VALUES(1,'favorite','42',1,'{"f_id":42}'),(2,'favorite','43',1,'{"f_id":43}');
+		INSERT INTO video(id,bvid,name,source_id,deleted,valid) VALUES
 			(1,'BV1abcdefgh2','available',1,1,0),(2,'BV1abcdefgh3','unavailable',1,1,0),
 			(3,'BV1abcdefgh2','different source',2,1,0);
 		INSERT INTO page(id,video_id,pid,cid,path,download_status) VALUES
@@ -83,7 +83,7 @@ func TestOneShotSourceScanRestoresOnlyConfirmedRecords(t *testing.T) {
 		t.Fatal("expected upstream failure")
 	}
 	var once bool
-	if err := db.SQL.QueryRowContext(ctx, "SELECT scan_deleted_videos_once FROM favorite WHERE id=1").Scan(&once); err != nil || !once {
+	if err := db.SQL.QueryRowContext(ctx, "SELECT scan_deleted_videos_once FROM source WHERE id=1").Scan(&once); err != nil || !once {
 		t.Fatalf("failed scan consumed one-shot state: %v (%v)", once, err)
 	}
 	if err := db.FinishTask(ctx, *job, false, false, "fixture failure", 0); err != nil {
@@ -105,7 +105,7 @@ func TestOneShotSourceScanRestoresOnlyConfirmedRecords(t *testing.T) {
 	if err := db.SQL.QueryRowContext(ctx, "SELECT count(*) FROM video WHERE id IN (2,3) AND deleted=1").Scan(&stillDeleted); err != nil || stillDeleted != 2 {
 		t.Fatalf("restored an unconfirmed or out-of-scope video: %d (%v)", stillDeleted, err)
 	}
-	if err := db.SQL.QueryRowContext(ctx, "SELECT scan_deleted_videos_once FROM favorite WHERE id=1").Scan(&once); err != nil || once {
+	if err := db.SQL.QueryRowContext(ctx, "SELECT scan_deleted_videos_once FROM source WHERE id=1").Scan(&once); err != nil || once {
 		t.Fatalf("successful scan did not clear one-shot state: %v (%v)", once, err)
 	}
 }

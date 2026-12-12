@@ -14,9 +14,9 @@ func TestScheduledDanmakuUsesAgeAndPreservesManualRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,name,enabled,download_danmaku,audio_only,audio_only_m4a_only) VALUES
-			(1,100,'active',1,1,0,0),(2,200,'disabled',0,1,0,0),(3,300,'m4a',1,1,1,1);
-		INSERT INTO video(id,bvid,name,favorite_id,pubtime,created_at) VALUES
+		INSERT INTO source(id,kind,external_key,name,enabled,download_danmaku,audio_only,audio_only_m4a_only) VALUES
+			(1,'favorite','100','active',1,1,0,0),(2,'favorite','200','disabled',0,1,0,0),(3,'favorite','300','m4a',1,1,1,1);
+		INSERT INTO video(id,bvid,name,source_id,pubtime,created_at) VALUES
 			(1,'BV1abcdefgh1','fresh but due',1,datetime('now','-1 day'),datetime('now','-1 day')),
 			(2,'BV1abcdefgh2','change stage',1,datetime('now','-6 days'),datetime('now','-6 days')),
 			(3,'BV1abcdefgh3','old legacy baseline',1,datetime('now','-200 days'),datetime('now','-199 days')),

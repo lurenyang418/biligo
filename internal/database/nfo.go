@@ -122,20 +122,8 @@ func syncLegacyNFOOptions(ctx context.Context, tx *sql.Tx, settings map[string]j
 	return err
 }
 
-func (db *DB) LegacyVideoGenres(ctx context.Context, id int32) []string {
-	if !db.LegacyCatalog {
-		return nil
-	}
-	var hasTags bool
-	if err := db.SQL.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('video') WHERE name='tags')").Scan(&hasTags); err != nil || !hasTags {
-		return nil
-	}
-	var raw []byte
-	var tags []string
-	if db.SQL.QueryRowContext(ctx, "SELECT tags FROM video WHERE id=?", id).Scan(&raw) != nil || json.Unmarshal(raw, &tags) != nil {
-		return nil
-	}
-	return tags
+func (db *DB) LegacyVideoGenres(_ context.Context, _ int32) []string {
+	return nil
 }
 
 type NFODatesPayload struct {

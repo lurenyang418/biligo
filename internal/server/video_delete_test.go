@@ -93,8 +93,8 @@ func TestVideoDeletionCleansEmptyParentsAndPreservesLibraryDirectories(t *testin
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,name,path,enabled) VALUES(1,42,'library','library',1);
-		INSERT INTO video(id,bvid,name,path,favorite_id) VALUES
+		INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES(1,'favorite','42','library','library',1,'{"f_id":42}');
+		INSERT INTO video(id,bvid,name,path,source_id) VALUES
 			(1,'target','target','library/season/video',1),
 			(2,'other','other','library/shared',1);
 		INSERT INTO page(id,video_id,pid,cid,path) VALUES

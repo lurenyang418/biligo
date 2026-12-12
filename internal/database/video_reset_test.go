@@ -13,8 +13,8 @@ func TestVideoResetPreservesMediaAndHonorsBatchFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,enabled) VALUES(1,41,1),(2,42,1);
-		INSERT INTO video(id,bvid,name,favorite_id,download_status) VALUES(1,'fixture-1','first',1,28672),(2,'fixture-2','second',2,28672);
+		INSERT INTO source(id,kind,external_key,enabled,meta_json) VALUES(1,'favorite','41',1,'{"f_id":41}'),(2,'favorite','42',1,'{"f_id":42}');
+		INSERT INTO video(id,bvid,name,source_id,download_status) VALUES(1,'fixture-1','first',1,28672),(2,'fixture-2','second',2,28672);
 		INSERT INTO page(id,video_id,pid,height,path,download_status) VALUES
 			(1,1,1,1080,'first.mp4',63),(2,1,2,360,NULL,32),(3,2,1,1080,NULL,32);
 	`); err != nil {

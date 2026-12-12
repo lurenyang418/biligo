@@ -2,341 +2,229 @@ package database
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
+	"database/sql"
 	"os"
 	"path/filepath"
-	"strings"
+	"reflect"
 	"testing"
-	"time"
-
-	"biligo/internal/bilibili"
 )
 
-func TestSnapshotIncludesCommittedWALAndLeavesSourceIntact(t *testing.T) {
+func TestSnapshotDatabaseCopiesWALAndPreservesIntegrity(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	source := filepath.Join(dir, "source.sqlite")
-	db, err := openSQL(source, false)
+	db, source := newQueueDB(t)
+	if err := db.InitializeCatalog(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateFavorite(ctx, 42, "fav", "fav", FavoriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "snapshot.sqlite")
+	report, err := SnapshotDatabase(ctx, source, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Kind != "biligo" || !report.IntegrityOK || report.ForeignKeyViolations != 0 ||
+		len(report.MissingColumns) != 0 || report.Counts["source"] != 1 {
+		t.Fatalf("unexpected snapshot report: %+v", report)
+	}
+	if _, err := SnapshotDatabase(ctx, source, dest); err == nil {
+		t.Fatal("duplicate snapshot unexpectedly succeeded")
+	}
+}
+
+func TestMigrateV1ToV2PreservesAllDataAndCreatesBackup(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "biligo-v1.sqlite")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1Schema, err := os.ReadFile("testdata/catalog_v1.sql")
+	if err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`
+		CREATE TABLE config_items (key_name VARCHAR(100) PRIMARY KEY NOT NULL, value_json TEXT NOT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		CREATE TABLE config_changes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, key_name VARCHAR(100) NOT NULL, old_value TEXT, new_value TEXT NOT NULL, changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		CREATE TABLE biligo_schema_migrations (version TEXT PRIMARY KEY NOT NULL, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		INSERT INTO biligo_schema_migrations(version) VALUES ('bootstrap-config-v1'),('task-queue-v1'),('catalog-v1'),('media-metadata-v1'),('source-scan-strategy-v1'),('submission-seasons-v1');
+		CREATE TABLE task_queue (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			task_type TEXT NOT NULL, task_data TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'pending',
+			retry_count INTEGER NOT NULL DEFAULT 0,
+			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			public_id TEXT NOT NULL UNIQUE, dedupe_key TEXT NOT NULL,
+			priority INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3,
+			available_at INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, lease_token TEXT,
+			cancel_requested INTEGER NOT NULL DEFAULT 0,
+			progress_done INTEGER NOT NULL DEFAULT 0, progress_total INTEGER NOT NULL DEFAULT -1,
+			last_error TEXT NOT NULL DEFAULT ''
+		);
+		CREATE TABLE biligo_source_scan_state (
+			source_kind TEXT NOT NULL, source_id INTEGER NOT NULL, last_scan_ms INTEGER NOT NULL,
+			no_update_streak INTEGER NOT NULL, task_id TEXT NOT NULL, PRIMARY KEY(source_kind,source_id)
+		);
+		CREATE TABLE biligo_submission_seasons (
+			submission_id INTEGER NOT NULL, season_key TEXT NOT NULL, season_number INTEGER,
+			title TEXT NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY(submission_id, season_key), UNIQUE(submission_id, season_number)
+		);
+		CREATE TABLE biligo_page_play_stream_cache (page_id INTEGER PRIMARY KEY, payload_json TEXT NOT NULL, updated_at INTEGER NOT NULL);
+	` + string(v1Schema) + `
+		ALTER TABLE video ADD COLUMN intro TEXT NOT NULL DEFAULT '';
+		ALTER TABLE video ADD COLUMN season_id TEXT;
+		ALTER TABLE page ADD COLUMN duration INTEGER NOT NULL DEFAULT 0;
+		INSERT INTO favorite(id,f_id,name,path,enabled,keyword_filters,keyword_filter_mode) VALUES(1,1001,'MyFav','fav',1,'["skip"]','blacklist');
+		INSERT INTO collection(id,s_id,m_id,type,name,path,enabled) VALUES(1,2001,3001,1,'MyCol','col',1);
+		INSERT INTO submission(id,upper_id,upper_name,path,enabled,use_dynamic_api) VALUES(1,4001,'MyUP','sub',1,1);
+		INSERT INTO watch_later(id,path,enabled) VALUES(1,'wl',1),(2,'wl2',0);
+		INSERT INTO video_source(id,name,path,type,season_id,enabled) VALUES(1,'MyBangumi','bg',1,'ss100',1),(2,'MyCourse','pg',2,'ss200',1);
+		INSERT INTO biligo_source_scan_state VALUES('submission',1,1700000000000,2,'old-scan');
+		INSERT INTO biligo_submission_seasons VALUES(1,'season-a',1,'Season A','');
+		INSERT INTO video(id,bvid,name,favorite_id) VALUES(10,'BV1fav','Fav Video',1);
+		INSERT INTO video(id,bvid,name,submission_id,season_id) VALUES(20,'BV1sub','Sub Video',1,'season-a');
+		INSERT INTO video(id,bvid,name,source_id,source_type,ep_id) VALUES(30,'BV1bg','EP1',1,1,'ep1'),(31,'BV1dup','DupNull',1,1,NULL),(32,'BV1dup','DupEmpty',1,1,'');
+		INSERT INTO page(id,video_id,pid,cid,name) VALUES(100,10,1,500,'p1'),(200,20,1,501,'p1'),(300,30,1,502,'p1'),(301,31,1,503,'p1'),(302,32,1,504,'p1');
+		INSERT INTO task_queue(task_type,task_data,status,public_id,dedupe_key) VALUES
+			('sync_submission','{"source_id":1}','pending','t-sub','1'),
+			('biligo_delete_video_source','{"source_type":"favorite","source_id":1}','pending','t-del','favorite:1');
+	`)
+	if closeErr := raw.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
-		CREATE TABLE example (name TEXT);
-		INSERT INTO example(rowid,name) VALUES(19,'committed fixture');`); err != nil {
+	if db.ReadOnly {
+		t.Fatal("biligo v1 database opened read-only")
+	}
+	if err := db.InitializeTaskQueue(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if file, err := os.Stat(source + "-wal"); err != nil || file.Size() == 0 {
-		t.Fatalf("test requires active WAL: %v", err)
+	if err := db.InitializeCatalog(ctx); err != nil {
+		t.Fatal(err)
 	}
-	tx, err := db.BeginTx(ctx, nil)
+
+	// Verify .v1.bak backup was created.
+	if _, err := os.Stat(path + ".v1.bak"); err != nil {
+		t.Fatalf("expected v1 backup file: %v", err)
+	}
+
+	// Verify all 6 sources migrated cleanly.
+	sources, err := db.ListVideoSources(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
-	if _, err := tx.Exec("INSERT INTO example(rowid,name) VALUES(37,'uncommitted fixture')"); err != nil {
-		t.Fatal(err)
+	if len(sources.Favorite) != 1 || len(sources.Collection) != 1 || len(sources.Submission) != 1 ||
+		len(sources.WatchLater) != 2 || len(sources.Bangumi) != 1 || len(sources.Pugv) != 1 {
+		t.Fatalf("unexpected migrated sources: %+v", sources)
 	}
-	output := filepath.Join(dir, "snapshot.sqlite")
-	report, err := SnapshotDatabase(ctx, source, output)
-	if err != nil || !report.IntegrityOK || report.JournalMode != "delete" {
-		t.Fatalf("snapshot report: %+v %v", report, err)
+	fav := sources.Favorite[0]
+	if fav.BlacklistKeywords == nil || !reflect.DeepEqual(*fav.BlacklistKeywords, []string{"skip"}) || !fav.CaseSensitive {
+		t.Fatalf("legacy keyword_filters not migrated: %+v", fav)
 	}
-	restored, err := openSQL(output, true)
+	sub := sources.Submission[0]
+	if sub.UpperID == nil || *sub.UpperID != 4001 || sub.UseDynamicAPI == nil || !*sub.UseDynamicAPI {
+		t.Fatalf("submission metadata not preserved: %+v", sub)
+	}
+
+	// Verify scan state folded into source table.
+	var lastScanMS, streak int64
+	if err := db.SQL.QueryRowContext(ctx, `SELECT last_scan_ms, no_update_streak FROM source WHERE id=?`, sub.ID).Scan(&lastScanMS, &streak); err != nil || lastScanMS != 1700000000000 || streak != 2 {
+		t.Fatalf("scan state not folded: last=%d streak=%d err=%v", lastScanMS, streak, err)
+	}
+
+	// Verify video IDs preserved and source_id remapped.
+	for _, tc := range []struct {
+		videoID  int32
+		wantKind string
+	}{{10, "favorite"}, {20, "submission"}, {30, "bangumi"}} {
+		detail, err := db.GetVideo(ctx, tc.videoID)
+		if err != nil || detail.Source == nil || detail.Source.Type != tc.wantKind {
+			t.Fatalf("video %d detail = %+v, err=%v", tc.videoID, detail.Source, err)
+		}
+	}
+
+	// Verify biligo_submission_seasons remapped.
+	var mappedSubID int32
+	if err := db.SQL.QueryRowContext(ctx, `SELECT submission_id FROM biligo_submission_seasons WHERE season_key='season-a'`).Scan(&mappedSubID); err != nil || mappedSubID != sub.ID {
+		t.Fatalf("submission season not remapped: got %d want %d (%v)", mappedSubID, sub.ID, err)
+	}
+
+	// Verify task_queue dedupe_key & source_id remapped.
+	var dedupeKey string
+	var taskSourceID int32
+	if err := db.SQL.QueryRowContext(ctx, `SELECT dedupe_key, json_extract(task_data,'$.source_id') FROM task_queue WHERE public_id='t-sub'`).Scan(&dedupeKey, &taskSourceID); err != nil || taskSourceID != sub.ID {
+		t.Fatalf("task_queue not remapped: key=%q source_id=%d want %d (%v)", dedupeKey, taskSourceID, sub.ID, err)
+	}
+
+	// Verify pending delete_source task was cancelled during migration.
+	var delStatus string
+	if err := db.SQL.QueryRowContext(ctx, `SELECT status FROM task_queue WHERE public_id='t-del'`).Scan(&delStatus); err != nil || delStatus != TaskCancelled {
+		t.Fatalf("pending delete_source not cancelled: %q (%v)", delStatus, err)
+	}
+
+	// Verify database integrity and zero obsolete tables.
+	report, err := InspectDatabase(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer restored.Close()
-	var rowid, count int64
-	if err := restored.QueryRow("SELECT min(rowid),count(*) FROM example").Scan(&rowid, &count); err != nil || rowid != 19 || count != 1 {
-		t.Fatalf("snapshot rowids or visibility: %d %d %v", rowid, count, err)
+	if !report.IntegrityOK || report.ForeignKeyViolations != 0 || report.OrphanPages != 0 || len(report.MissingColumns) != 0 {
+		t.Fatalf("post-migration report invalid: %+v", report)
 	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
+	for _, dropped := range []string{"favorite", "collection", "submission", "watch_later", "video_source", "biligo_source_scan_state", "biligo_page_play_stream_cache", "config_changes"} {
+		if _, exists := report.Counts[dropped]; exists {
+			t.Fatalf("obsolete table %q still exists after v2 migration", dropped)
+		}
 	}
-	if _, err := SnapshotDatabase(ctx, source, output); !errors.Is(err, ErrSnapshotExists) {
-		t.Fatalf("clobbered existing snapshot: %v", err)
-	}
-	info, err := os.Stat(output)
-	if err != nil || info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("snapshot permissions: %v", err)
-	}
-	if _, err := os.Stat(output + "-wal"); !os.IsNotExist(err) {
-		t.Fatalf("snapshot requires a WAL sidecar: %v", err)
-	}
-}
 
-func makeHEIFixture(t *testing.T, path string, level int) {
-	t.Helper()
-	db, err := openSQL(path, false)
+	// Verify restoring the .v1.bak backup via ImportRestore auto-upgrades to v2 and normalizes WAL.
+	livePath := filepath.Join(t.TempDir(), "live.sqlite")
+	live, err := Open(ctx, livePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	schema := strings.Replace(catalogSchema, "favtime INTEGER NOT NULL DEFAULT 0", "favtime TIMESTAMP NOT NULL, upper_id INTEGER NOT NULL, upper_face TEXT NOT NULL, intro TEXT NOT NULL, ctime TIMESTAMP NOT NULL, auto_download BOOLEAN NOT NULL DEFAULT 1, single_page BOOLEAN", 1)
-	schema = strings.Replace(schema, "cid INTEGER NOT NULL DEFAULT 0, download_status INTEGER NOT NULL DEFAULT 0,", "cid INTEGER NOT NULL, download_status INTEGER NOT NULL, width INTEGER, duration INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,", 1)
-	schema = strings.Replace(schema, "CREATE UNIQUE INDEX video_favorite_bvid ON video(favorite_id,bvid);",
-		"CREATE UNIQUE INDEX idx_video_unique ON video(ifnull(collection_id,-1),ifnull(favorite_id,-1),ifnull(watch_later_id,-1),ifnull(submission_id,-1),ifnull(source_id,-1),bvid,ifnull(ep_id,''));", 1)
-	sources, otherTables, _ := strings.Cut(schema, `CREATE TABLE "video_source"`)
-	required := strings.NewReplacer(
-		`"created_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`, `"created_at" TEXT NOT NULL`,
-		`"latest_row_at" TEXT NOT NULL DEFAULT ''`, `"latest_row_at" TEXT NOT NULL`,
-		`"scan_deleted_videos" BOOLEAN NOT NULL DEFAULT 0`, `"scan_deleted_videos" BOOLEAN NOT NULL`,
-	)
-	schema = required.Replace(sources) + `CREATE TABLE "video_source"` + otherTables
-
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := live.InitializeEmptyDatabase(ctx); err != nil {
+		live.Close()
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`CREATE TABLE seaql_migrations(version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
-		CREATE TABLE config_items(key_name TEXT PRIMARY KEY,value_json TEXT NOT NULL,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-		CREATE TABLE config_changes(id INTEGER PRIMARY KEY,key_name TEXT NOT NULL,old_value TEXT,new_value TEXT NOT NULL,changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-		CREATE TABLE task_queue(id INTEGER PRIMARY KEY,task_type TEXT NOT NULL,task_data TEXT NOT NULL,status TEXT NOT NULL,
-			retry_count INTEGER DEFAULT 0 NOT NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-		CREATE TABLE ai_history(id INTEGER PRIMARY KEY, history TEXT);
-		INSERT INTO ai_history VALUES(7,'fixture AI history');
-		INSERT INTO config_items(key_name,value_json) VALUES('auth_token','"fixture-token"');
-		INSERT INTO task_queue(task_type,task_data,status) VALUES('ai_rename_history','{"task_id":"legacy-uuid","payload":"fixture"}','processing');
-		INSERT INTO favorite(id,f_id,name,path,created_at,latest_row_at,scan_deleted_videos,enabled)
-        VALUES(1,42,'legacy','legacy','2026-12-01 10:00:00','',0,1);
-		INSERT INTO video(id,bvid,name,favorite_id,favtime,upper_id,upper_face,intro,ctime) VALUES(11,'BV1abcdefgh2','legacy entry',1,'2026-12-01 10:00:00',1,'','','2026-12-01 10:00:00');
-		INSERT INTO page(id,video_id,pid,cid,name,path,download_status,duration) VALUES(1,11,1,99,'legacy page','legacy/downloaded.mp4',56,1);`); err != nil {
+	if err := live.InitializeTaskQueue(ctx); err != nil {
+		live.Close()
 		t.Fatal(err)
 	}
-	for _, v := range strings.Fields(legacyHistory)[:level] {
-		if _, err := db.Exec("INSERT INTO seaql_migrations VALUES (?,?)", v, 1); err != nil {
-			t.Fatal(err)
-		}
+	if err := live.InitializeCatalog(ctx); err != nil {
+		live.Close()
+		t.Fatal(err)
 	}
-}
-
-func TestHEIMigrationCreatesWritableCopyWithoutChangingSourceOrBackup(t *testing.T) {
-	ctx := context.Background()
-	for _, level := range []int{70, 72} {
-		dir := t.TempDir()
-		source, backup, output := filepath.Join(dir, "hei.sqlite"), filepath.Join(dir, "backup.sqlite"), filepath.Join(dir, "biligo.sqlite")
-		makeHEIFixture(t, source, level)
-		report, err := MigrateHEICopy(ctx, source, backup, output)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if report.Backup.Kind != "hei" || report.Migrated.Kind != "biligo" || report.Migrated.LegacyMigrationCount != level {
-			t.Fatalf("migration classification: %+v", report)
-		}
-		for _, path := range []string{source, backup} {
-			db, err := Open(ctx, path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !db.ReadOnly || db.LegacyCatalog {
-				t.Fatal("untouched database opened writable")
-			}
-			if found, err := db.HasTable(ctx, "biligo_schema_migrations"); err != nil || found {
-				t.Fatalf("legacy DB changed: %v %v", found, err)
-			}
-			_ = db.Close()
-		}
-		db, err := Open(ctx, output)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if db.ReadOnly || !db.LegacyCatalog {
-			t.Fatal("migrated copy did not open writable")
-		}
-		sourceRow, err := db.ScanSource(ctx, FavoriteKind, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		payload := []byte(`{"source_id":1}`)
-		if _, err := db.EnqueueTask(ctx, TaskSpec{Type: SyncFavoriteTask, DedupeKey: "fixture", Payload: payload}); err != nil {
-			t.Fatal(err)
-		}
-		job, err := db.ClaimTask(ctx, []string{SyncFavoriteTask}, time.Minute)
-		if err != nil || job == nil {
-			t.Fatalf("claim migrated task: %v %v", job, err)
-		}
-		var video bilibili.Video
-		if err := json.Unmarshal([]byte(`{"aid":5,"bvid":"BV1abcdefgh3","title":"new record","copyright":1,"owner":{"mid":42,"name":"fixture"},"pages":[{"cid":100,"page":1,"part":"P1","duration":10}]}`), &video); err != nil {
-			t.Fatal(err)
-		}
-		item := bilibili.FavoriteVideo{FavoritedAt: 1796000000}
-		if err := db.SaveSourceVideo(ctx, *job, FavoriteKind, sourceRow, item, video, video.Pages); err != nil {
-			t.Fatal(err)
-		}
-		known, err := db.SyncedSourceVideos(ctx, FavoriteKind, 1)
-		if err != nil || len(known) != 2 || known[video.BVID] != item.FavoritedAt {
-			t.Fatalf("migrated timestamps: %v %v", known, err)
-		}
-		laterID, err := db.CreateWatchLater(ctx, "legacy/later", FavoriteOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		laterJob, err := db.ClaimTask(ctx, []string{SyncWatchLaterTask}, time.Minute)
-		if err != nil || laterJob == nil {
-			t.Fatalf("claim watch-later task: %v %v", laterJob, err)
-		}
-		laterSource, err := db.ScanSource(ctx, WatchLaterKind, laterID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i := 0; i < 2; i++ {
-			if err := db.SaveSourceVideo(ctx, *laterJob, WatchLaterKind, laterSource, item, video, video.Pages); err != nil {
-				t.Fatal(err)
-			}
-		}
-		known, err = db.SyncedSourceVideos(ctx, WatchLaterKind, laterID)
-		if err != nil || len(known) != 1 || known[video.BVID] != item.FavoritedAt {
-			t.Fatalf("watch-later identity conflicts with the same favorite video: %v %v", known, err)
-		}
-		collectionID, err := db.CreateCollection(ctx, "legacy collection", "legacy/collection", CollectionOptions{
-			Ref: bilibili.CollectionRef{MID: 42, SID: 789, Type: bilibili.CollectionSeries},
-		}, FavoriteOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		collectionSource, err := db.ScanSource(ctx, CollectionKind, collectionID)
-		if err != nil || collectionSource.Collection.Type != bilibili.CollectionSeries {
-			t.Fatalf("read legacy collection identity: %+v (%v)", collectionSource, err)
-		}
-		collectionJob, err := db.ClaimTask(ctx, []string{SyncCollectionTask}, time.Minute)
-		if err != nil || collectionJob == nil {
-			t.Fatalf("claim migrated collection task: %v %v", collectionJob, err)
-		}
-		if err := db.SaveSourceVideo(ctx, *collectionJob, CollectionKind, collectionSource, item, video, video.Pages); err != nil {
-			t.Fatal(err)
-		}
-		known, err = db.SyncedSourceVideos(ctx, CollectionKind, collectionID)
-		if err != nil || len(known) != 1 || known[video.BVID] != item.FavoritedAt {
-			t.Fatalf("legacy collection video identity: %v %v", known, err)
-		}
-		uploadID, err := db.CreateSubmission(ctx, "legacy uploader", "legacy/uploads", SubmissionOptions{
-			UID: 42, Selected: []string{video.BVID},
-		}, FavoriteOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		uploadSource, err := db.ScanSource(ctx, SubmissionKind, uploadID)
-		if err != nil || !uploadSource.Submission.Selected[video.BVID] ||
-			time.Since(time.Unix(uploadSource.Submission.CreatedAt, 0)).Abs() > time.Minute {
-			t.Fatalf("read legacy upload selection and creation date: %+v (%v)", uploadSource, err)
-		}
-		uploadJob, err := db.ClaimTask(ctx, []string{SyncSubmissionTask}, time.Minute)
-		if err != nil || uploadJob == nil {
-			t.Fatalf("claim migrated upload task: %v %v", uploadJob, err)
-		}
-		if err := db.SaveSourceVideo(ctx, *uploadJob, SubmissionKind, uploadSource, item, video, video.Pages); err != nil {
-			t.Fatal(err)
-		}
-		known, err = db.SyncedSourceVideos(ctx, SubmissionKind, uploadID)
-		if err != nil || len(known) != 1 || known[video.BVID] != item.FavoritedAt {
-			t.Fatalf("legacy upload video identity: %v %v", known, err)
-		}
-
-		seriesID, err := db.CreateBangumi(ctx, "legacy series", "legacy/series", EpisodeSourceOptions{SeasonID: "101"}, FavoriteOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		seriesJob, err := db.ClaimTask(ctx, []string{SyncBangumiTask}, time.Minute)
-		if err != nil || seriesJob == nil {
-			t.Fatalf("claim migrated series scan: %v %v", seriesJob, err)
-		}
-		episode := bilibili.Episode{ID: "9001", BVID: video.BVID, CID: 87, Title: "episode", Published: 1796000000, Season: 1}
-		for i := 0; i < 2; i++ {
-			if err := db.SaveEpisode(ctx, *seriesJob, BangumiKind, seriesID, episode); err != nil {
-				t.Fatal(err)
-			}
-		}
-		var episodes int
-		if err := db.SQL.QueryRow("SELECT count(*) FROM video WHERE source_id=? AND source_type=1 AND ep_id=?", seriesID, episode.ID).Scan(&episodes); err != nil || episodes != 1 {
-			t.Fatalf("legacy episode identity: %d (%v)", episodes, err)
-		}
-
-		courseID, err := db.CreatePugv(ctx, "legacy course", "legacy/course", "101", nil, FavoriteOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		courseJob, err := db.ClaimTask(ctx, []string{SyncPugvTask}, time.Minute)
-		if err != nil || courseJob == nil {
-			t.Fatalf("claim migrated course scan: %v %v", courseJob, err)
-		}
-		lesson := bilibili.Episode{ID: episode.ID, BVID: "av97", CID: 89, Title: "legacy lesson", UpperName: "Teacher", Published: 1796000000}
-		if err := db.SaveEpisode(ctx, *courseJob, PugvKind, courseID, lesson); err != nil {
-			t.Fatal(err)
-		}
-		var lessonPageID int32
-		if err := db.SQL.QueryRow("SELECT p.id FROM page p JOIN video v ON v.id=p.video_id WHERE v.source_id=? AND v.source_type=2 AND v.ep_id=?",
-			courseID, lesson.ID).Scan(&lessonPageID); err != nil {
-			t.Fatal(err)
-		}
-		lessonPage, err := db.DownloadPage(ctx, lessonPageID)
-		if err != nil || lessonPage.CID != lesson.CID || lessonPage.Folder != "legacy/course" || lessonPage.EpisodeType != PugvKind.EpisodeType() {
-			t.Fatalf("migrated course page: %+v (%v)", lessonPage, err)
-		}
-
-		info, err := db.GetVideo(ctx, 11)
-		if err != nil || len(info.Pages) != 1 || info.Pages[0].Path == nil || *info.Pages[0].Path != "legacy/downloaded.mp4" {
-			t.Fatalf("lost existing video link: %+v %v", info, err)
-		}
-		var history string
-		if err := db.SQL.QueryRow("SELECT history FROM ai_history WHERE id=7").Scan(&history); err != nil || history != "fixture AI history" {
-			t.Fatalf("lost compatibility history: %v", err)
-		}
-		if err := db.Close(); err != nil {
-			t.Fatal(err)
-		}
+	bakFile, err := os.Open(path + ".v1.bak")
+	if err != nil {
+		live.Close()
+		t.Fatal(err)
 	}
-}
-
-func TestMigrationRejectsUnrecognizedHistory(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	source := filepath.Join(dir, "unknown.sqlite")
-	makeHEIFixture(t, source, 70)
-	db, err := openSQL(source, false)
+	_, restoreErr := live.ImportRestore(ctx, bakFile)
+	_ = bakFile.Close()
+	if err := live.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if restoreErr != nil {
+		t.Fatalf("ImportRestore of v1 backup failed: %v", restoreErr)
+	}
+	if _, err := ApplyPendingRestore(ctx, livePath); err != nil {
+		t.Fatalf("ApplyPendingRestore failed: %v", err)
+	}
+	restoredReport, err := InspectDatabase(ctx, livePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("UPDATE seaql_migrations SET version='unknown' WHERE rowid=1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	backup, output := filepath.Join(dir, "backup.sqlite"), filepath.Join(dir, "biligo.sqlite")
-	if _, err := MigrateHEICopy(ctx, source, backup, output); err == nil {
-		t.Fatal("unknown history migrated")
-	}
-	for _, path := range []string{backup, output} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("unknown source created an artifact: %v", err)
-		}
-	}
-}
-
-func TestMigrationPreservesBackupWhenLegacyWriteShapeDiffers(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	source, backup, output := filepath.Join(dir, "hei.sqlite"), filepath.Join(dir, "backup.sqlite"), filepath.Join(dir, "biligo.sqlite")
-	makeHEIFixture(t, source, 72)
-	db, err := openSQL(source, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("DROP INDEX idx_video_unique"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := MigrateHEICopy(ctx, source, backup, output); err == nil {
-		t.Fatal("incompatible video identity was migrated")
-	}
-	if _, err := os.Stat(output); !os.IsNotExist(err) {
-		t.Fatalf("incompatible output was published: %v", err)
-	}
-	report, err := InspectDatabase(ctx, backup)
-	if err != nil || !report.IntegrityOK || report.Kind != "hei" || report.Counts["video"] != 1 {
-		t.Fatalf("verified backup missing after an incompatible schema: %+v %v", report, err)
+	if !restoredReport.IntegrityOK || restoredReport.ForeignKeyViolations != 0 || restoredReport.JournalMode != "delete" || len(restoredReport.MissingColumns) != 0 {
+		t.Fatalf("restored v1 backup report invalid: %+v", restoredReport)
 	}
 }

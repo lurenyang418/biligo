@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,9 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 )
-
-//go:embed migrations/hei_develop_versions.txt
-var legacyHistory string
 
 type DatabaseReport struct {
 	Kind                 string              `json:"kind"`
@@ -28,9 +24,6 @@ type DatabaseReport struct {
 	ForeignKeyViolations int64               `json:"foreign_key_violations"`
 	OrphanPages          int64               `json:"orphan_pages"`
 	InvalidConfigValues  int64               `json:"invalid_config_values"`
-	LegacyHistory        string              `json:"legacy_history,omitempty"`
-	LegacyVersion        string              `json:"legacy_version,omitempty"`
-	LegacyMigrationCount int                 `json:"legacy_migration_count,omitempty"`
 	BiligoMigrations     []string            `json:"biligo_migrations,omitempty"`
 	MissingColumns       map[string][]string `json:"missing_columns,omitempty"`
 	Counts               map[string]int64    `json:"counts"`
@@ -110,15 +103,6 @@ func inspect(ctx context.Context, tx *sql.Tx) (DatabaseReport, error) {
 		return r, err
 	}
 	r.SchemaSHA256 = hash
-	if tables["seaql_migrations"] {
-		r.Kind = "hei"
-		applied, err := stringRows(ctx, tx, "SELECT version FROM seaql_migrations ORDER BY version")
-		if err != nil {
-			return r, err
-		}
-		r.LegacyHistory, r.LegacyVersion = classifyLegacyHistory(applied)
-		r.LegacyMigrationCount = len(applied)
-	}
 	if tables["biligo_schema_migrations"] {
 		r.Kind = "biligo"
 		r.BiligoMigrations, err = stringRows(ctx, tx, "SELECT version FROM biligo_schema_migrations ORDER BY version")
@@ -129,22 +113,12 @@ func inspect(ctx context.Context, tx *sql.Tx) (DatabaseReport, error) {
 	if len(tables) == 0 {
 		r.Kind = "empty"
 	}
-	// Identifiers are constant names used by the Go catalog and legacy API.
 	requirements := map[string][]string{
-		"favorite":       {"id", "f_id", "name", "enabled", "path", "filter_option", "latest_row_at", "download_charge_videos"},
-		"collection":     {"id", "s_id", "m_id", "type", "aggregate_enabled", "filter_option"},
-		"submission":     {"id", "upper_id", "upper_name", "use_dynamic_api", "filter_option"},
-		"watch_later":    {"id", "path", "filter_option"},
-		"video_source":   {"id", "type", "season_id", "media_id", "filter_option"},
-		"video":          {"id", "bvid", "name", "path", "favtime", "download_status", "favorite_id", "total_file_size_bytes", "skip_reason"},
-		"page":           {"id", "video_id", "pid", "cid", "path", "download_status", "danmaku_sync_generation"},
-		"config_items":   {"key_name", "value_json", "updated_at"},
-		"config_changes": {"id", "key_name", "new_value", "changed_at"},
-		"task_queue":     {"id", "task_type", "task_data", "status", "retry_count", "created_at", "updated_at"},
-	}
-	if tables["seaql_migrations"] {
-		requirements["video"] = append(requirements["video"], "upper_id", "upper_face", "intro", "ctime", "auto_download")
-		requirements["page"] = append(requirements["page"], "duration", "width")
+		"source":       {"id", "kind", "external_key", "name", "path", "enabled", "meta_json"},
+		"video":        {"id", "source_id", "bvid", "name", "path", "favtime", "download_status", "total_file_size_bytes", "skip_reason"},
+		"page":         {"id", "video_id", "pid", "cid", "path", "download_status", "danmaku_sync_generation"},
+		"config_items": {"key_name", "value_json", "updated_at"},
+		"task_queue":   {"id", "task_type", "task_data", "status", "attempts", "created_at", "updated_at"},
 	}
 	for table, required := range requirements {
 		if !tables[table] {
@@ -259,29 +233,6 @@ func stringRows(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]s
 		result = append(result, value)
 	}
 	return result, rows.Err()
-}
-
-func classifyLegacyHistory(applied []string) (state, last string) {
-	expected := strings.Fields(legacyHistory)
-	if len(applied) == 0 {
-		return "empty", ""
-	}
-	if len(applied) > len(expected) {
-		return "unrecognized", ""
-	}
-	set := make(map[string]bool, len(applied))
-	for _, version := range applied {
-		set[version] = true
-	}
-	for _, version := range expected[:len(applied)] {
-		if !set[version] {
-			return "unrecognized", ""
-		}
-	}
-	if len(applied) == len(expected) {
-		return "known_head", expected[len(applied)-1]
-	}
-	return "known_prefix", expected[len(applied)-1]
 }
 
 var ErrSnapshotIntegrity = errors.New("database snapshot did not pass SQLite integrity_check")

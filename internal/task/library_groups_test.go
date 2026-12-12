@@ -15,9 +15,9 @@ func TestBangumiDirectoryMetadataSharesOneShowAndPreservesUserFiles(t *testing.T
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO video_source(id,name,path,type,enabled,season_id) VALUES(7,'番剧 & 特别篇','shows',1,1,'123');
-		INSERT INTO video(id,bvid,name,source_id,source_type,season_number,ep_id,episode_number) VALUES
-			(1,'BV1abcdefgh2','第一话',7,1,2,'11',NULL),(2,'BV1abcdefgh3','第二话',7,1,2,'12',7);
+		INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES(7,'bangumi','123','番剧 & 特别篇','shows',1,'{"season_id":"123"}');
+		INSERT INTO video(id,bvid,name,source_id,season_number,ep_id,episode_number) VALUES
+			(1,'BV1abcdefgh2','第一话',7,2,'11',NULL),(2,'BV1abcdefgh3','第二话',7,2,'12',7);
 		INSERT INTO page(id,video_id,pid,cid,name) VALUES(1,1,1,101,'第一话'),(2,2,1,102,'第二话');`); err != nil {
 		t.Fatal(err)
 	}

@@ -51,8 +51,8 @@ func TestDownloadClaimsRespectGlobalAndPerVideoLimits(t *testing.T) {
 	defer other.Close()
 
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,name,path,enabled) VALUES(1,14,'fixture','media',1);
-		INSERT INTO video(id,bvid,name,favorite_id) VALUES(1,'BV1abcdefgh2','first',1),(2,'BV1abcdefgh3','second',1);
+		INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES(1,'favorite','14','fixture','media',1,'{"f_id":14}');
+		INSERT INTO video(id,bvid,name,source_id) VALUES(1,'BV1abcdefgh2','first',1),(2,'BV1abcdefgh3','second',1);
 		INSERT INTO page(id,video_id,pid,cid,name) VALUES
 			(1,1,1,101,'one'),(2,1,2,102,'two'),(3,2,1,103,'three');`); err != nil {
 		t.Fatal(err)

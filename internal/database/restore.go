@@ -137,12 +137,26 @@ func prepareRestore(ctx context.Context, path, source string) (string, error) {
 	if err != nil {
 		return "", errors.Join(ErrInvalidRestore, err)
 	}
-	if report.Kind == "hei" {
-		migrated := filepath.Join(dir, "migrated.sqlite")
-		if _, err := MigrateHEICopy(ctx, stage, filepath.Join(dir, "hei.sqlite"), migrated); err != nil {
+	if report.Kind != "biligo" {
+		return "", ErrInvalidRestore
+	}
+	// Automatically upgrade a biligo v1 backup to v2 before validating.
+	if _, hasFav := report.Counts["favorite"]; hasFav && len(report.MissingColumns["source"]) > 0 {
+		opened, openErr := Open(ctx, stage)
+		if openErr != nil || opened.ReadOnly {
+			if opened != nil {
+				_ = opened.Close()
+			}
+			return "", ErrInvalidRestore
+		}
+		migErr := opened.InitializeCatalog(ctx)
+		closeErr := opened.Close()
+		if migErr != nil || closeErr != nil {
+			return "", errors.Join(ErrInvalidRestore, migErr, closeErr)
+		}
+		if err := normalizeSnapshot(ctx, stage); err != nil {
 			return "", errors.Join(ErrInvalidRestore, err)
 		}
-		stage = migrated
 	}
 	if err := validateRestore(ctx, stage); err != nil {
 		return "", errors.Join(ErrInvalidRestore, err)
@@ -165,14 +179,14 @@ func validateRestore(ctx context.Context, path string) error {
 	// Reject unknown schema versions before the staged file goes live.
 	for _, version := range report.BiligoMigrations {
 		switch version {
-		case bootstrapVersion, taskQueueVersion, catalogVersion, watchLaterCatalogVersion, collectionCatalogVersion,
+		case bootstrapVersion, taskQueueVersion, catalogVersion, schemaV2Version, watchLaterCatalogVersion, collectionCatalogVersion,
 			submissionCatalogVersion, chapterCatalogVersion, chapterSeasonVersion, groupChaptersVersion, mediaMetadataVersion, playStreamCacheVersion, scanNotificationVersion,
-			videoSeasonVersion, videoEpisodeNumberVersion, sourceSidecarsVersion, scanStrategyVersion, submissionSeasonsVersion, downloadProgressVersion, downloadAverageVersion, downloadSamplesVersion, heiOverlayVersion:
+			videoSeasonVersion, videoEpisodeNumberVersion, sourceSidecarsVersion, scanStrategyVersion, submissionSeasonsVersion, downloadProgressVersion, downloadAverageVersion, downloadSamplesVersion:
 		default:
 			return ErrInvalidRestore
 		}
 	}
-	for _, required := range []string{bootstrapVersion, taskQueueVersion, catalogVersion} {
+	for _, required := range []string{bootstrapVersion, taskQueueVersion, schemaV2Version} {
 		found := false
 		for _, version := range report.BiligoMigrations {
 			found = found || version == required

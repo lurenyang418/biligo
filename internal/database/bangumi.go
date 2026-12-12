@@ -3,7 +3,6 @@ package database
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 
@@ -16,14 +15,6 @@ type EpisodeSourceOptions struct {
 	MediaID   *string
 	Selected  []string
 	All       bool
-}
-
-func encodedSeasons(ids []string) any {
-	if len(ids) == 0 {
-		return nil
-	}
-	raw, _ := json.Marshal(ids)
-	return string(raw)
 }
 
 func (db *DB) CreateBangumi(ctx context.Context, name, path string, bangumi EpisodeSourceOptions, options FavoriteOptions) (int32, error) {
@@ -43,20 +34,20 @@ func (db *DB) MergeBangumi(ctx context.Context, id int32, name, path string, inc
 		return err
 	}
 	defer tx.Rollback()
-	var current string
-	var all, enabled bool
-	var selected []byte
-	err = tx.QueryRowContext(ctx, `UPDATE video_source SET cached_episodes=NULL,cache_updated_at=NULL
-		WHERE type=1 AND id=? RETURNING COALESCE(season_id,''),COALESCE(download_all_seasons,0),enabled,selected_seasons`, id).
-		Scan(&current, &all, &enabled, &selected)
+	var enabled bool
+	var metaRaw []byte
+	err = tx.QueryRowContext(ctx, `SELECT enabled, meta_json FROM source WHERE id=? AND kind=?`, id, string(BangumiKind)).
+		Scan(&enabled, &metaRaw)
 	if err != nil {
 		return err
 	}
-	var seasons []string
-	if len(selected) > 0 && json.Unmarshal(selected, &seasons) != nil {
-		return errors.New("番剧来源的季度配置无效")
+	meta := decodeSourceMeta(metaRaw)
+	current := ""
+	if meta.SeasonID != nil {
+		current = *meta.SeasonID
 	}
-	all = all || incoming.All
+	all := (meta.DownloadAllSeasons != nil && *meta.DownloadAllSeasons) || incoming.All
+	seasons := meta.SelectedSeasons
 	newIDs := incoming.Selected
 	if !all {
 		newIDs = append([]string{current}, newIDs...)
@@ -66,10 +57,21 @@ func (db *DB) MergeBangumi(ctx context.Context, id int32, name, path string, inc
 			seasons = append(seasons, sid)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE video_source SET
-		name=COALESCE(NULLIF(?,''),name),path=COALESCE(NULLIF(?,''),path),
-		season_id=COALESCE(NULLIF(season_id,''),?),download_all_seasons=?,selected_seasons=?
-		WHERE id=? AND type=1`, name, path, incoming.SeasonID, all, encodedSeasons(seasons), id); err != nil {
+	if current == "" && incoming.SeasonID != "" {
+		s := incoming.SeasonID
+		meta.SeasonID = &s
+	}
+	meta.DownloadAllSeasons = &all
+	if len(seasons) > 0 {
+		meta.SelectedSeasons = seasons
+	} else {
+		meta.SelectedSeasons = nil
+	}
+	extKey := sourceExternalKey(BangumiKind, meta)
+	if _, err := tx.ExecContext(ctx, `UPDATE source SET
+		name=COALESCE(NULLIF(?,''),name), path=COALESCE(NULLIF(?,''),path),
+		external_key=COALESCE(NULLIF(?,''),external_key), meta_json=?
+		WHERE id=? AND kind=?`, name, path, extKey, encodeSourceMeta(meta), id, string(BangumiKind)); err != nil {
 		return err
 	}
 	if err := replaceSourceScan(ctx, tx, BangumiKind, id, enabled); err != nil {
@@ -80,18 +82,27 @@ func (db *DB) MergeBangumi(ctx context.Context, id int32, name, path string, inc
 
 func (db *DB) EpisodeScanSource(ctx context.Context, kind ScanSourceKind, id int32) (EpisodeSourceOptions, bool, error) {
 	var source EpisodeSourceOptions
-	var selected []byte
 	var enabled bool
-	err := db.SQL.QueryRowContext(ctx, `SELECT COALESCE(season_id,''),media_id,selected_seasons,COALESCE(download_all_seasons,0),
-		enabled,ep_id FROM video_source WHERE id=? AND type=?`, id, kind.EpisodeType()).
-		Scan(&source.SeasonID, &source.MediaID, &selected, &source.All, &enabled, &source.EpisodeID)
-	if err == nil && len(selected) > 0 {
-		err = json.Unmarshal(selected, &source.Selected)
+	var metaRaw []byte
+	err := db.SQL.QueryRowContext(ctx, `SELECT enabled, meta_json FROM source WHERE id=? AND kind=?`, id, string(kind)).
+		Scan(&enabled, &metaRaw)
+	if err != nil {
+		return source, false, err
 	}
+	meta := decodeSourceMeta(metaRaw)
+	if meta.SeasonID != nil {
+		source.SeasonID = *meta.SeasonID
+	}
+	source.MediaID = meta.MediaID
+	source.EpisodeID = meta.EpisodeID
+	if meta.DownloadAllSeasons != nil {
+		source.All = *meta.DownloadAllSeasons
+	}
+	source.Selected = meta.SelectedSeasons
 	if kind == BangumiKind && source.SeasonID == "" && source.EpisodeID != nil {
 		source.SeasonID = "ep" + *source.EpisodeID
 	}
-	return source, enabled, err
+	return source, enabled, nil
 }
 
 func (db *DB) SaveEpisode(ctx context.Context, job Task, kind ScanSourceKind, sourceID int32, ep bilibili.Episode) error {
@@ -104,31 +115,21 @@ func (db *DB) SaveEpisode(ctx context.Context, job Task, kind ScanSourceKind, so
 		return err
 	}
 	var enabled bool
-	episodeType := kind.EpisodeType()
-	if err := tx.QueryRowContext(ctx, "SELECT enabled FROM video_source WHERE id=? AND type=?", sourceID, episodeType).Scan(&enabled); err != nil || !enabled {
+	if err := tx.QueryRowContext(ctx, "SELECT enabled FROM source WHERE id=? AND kind=?", sourceID, string(kind)).Scan(&enabled); err != nil || !enabled {
 		return err
 	}
 	pubtime := timeField(ep.Published)
-	if db.LegacyCatalog {
-		pubtime = legacyTimestamp(ep.Published)
-	}
 	var videoID int64
 	err = tx.QueryRowContext(ctx, `UPDATE video SET name=?,cover=?,intro=?,pubtime=?,season_number=COALESCE(NULLIF(?,0),season_number),
 		upper_name=COALESCE(NULLIF(?,''),upper_name),season_id=COALESCE(NULLIF(?,''),season_id),
 		episode_number=COALESCE(NULLIF(?,0),episode_number)
-		WHERE id=(SELECT id FROM video WHERE source_id=? AND source_type=? AND ep_id=? ORDER BY id LIMIT 1)
-		RETURNING id`, ep.Title, ep.Cover, ep.Description, pubtime, ep.Season, ep.UpperName, ep.SeasonID, ep.Number, sourceID, episodeType, ep.ID).Scan(&videoID)
+		WHERE id=(SELECT id FROM video WHERE source_id=? AND ep_id=? ORDER BY id LIMIT 1)
+		RETURNING id`, ep.Title, ep.Cover, ep.Description, pubtime, ep.Season, ep.UpperName, ep.SeasonID, ep.Number, sourceID, ep.ID).Scan(&videoID)
 	created := errors.Is(err, sql.ErrNoRows)
 	if created {
-		columns := "bvid,name,cover,intro,pubtime,season_number,source_id,source_type,ep_id,category,upper_name,season_id,episode_number"
-		values := "?,?,?,?,?,NULLIF(?,0),?,?,?,1,?,NULLIF(?,''),NULLIF(?,0)"
-		args := []any{ep.BVID, ep.Title, ep.Cover, ep.Description, pubtime, ep.Season, sourceID, episodeType, ep.ID, ep.UpperName, ep.SeasonID, ep.Number}
-		if db.LegacyCatalog {
-			columns += ",upper_id,upper_face,path,ctime,favtime,valid,download_status"
-			values += ",0,'','',?,?,1,0"
-			args = append(args, pubtime, pubtime)
-		}
-		err = tx.QueryRowContext(ctx, "INSERT INTO video("+columns+") VALUES("+values+") RETURNING id", args...).Scan(&videoID)
+		err = tx.QueryRowContext(ctx, `INSERT INTO video(source_id,bvid,ep_id,name,cover,intro,pubtime,season_number,category,upper_name,season_id,episode_number)
+			VALUES(?,?,?,?,?,?,?,NULLIF(?,0),1,?,NULLIF(?,''),NULLIF(?,0)) RETURNING id`,
+			sourceID, ep.BVID, ep.ID, ep.Title, ep.Cover, ep.Description, pubtime, ep.Season, ep.UpperName, ep.SeasonID, ep.Number).Scan(&videoID)
 	}
 	if err != nil {
 		return err
@@ -148,12 +149,7 @@ func (db *DB) SaveEpisode(ctx context.Context, job Task, kind ScanSourceKind, so
 			return err
 		}
 	}
-	columns, values := "video_id,pid,cid,name,duration,image", "?,1,?,?,?,?"
-	if db.LegacyCatalog {
-		columns += ",download_status"
-		values += ",0"
-	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO page("+columns+") VALUES("+values+`)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO page(video_id,pid,cid,name,duration,image) VALUES(?,1,?,?,?,?)
 		ON CONFLICT(video_id,pid) DO UPDATE SET
 		cid=CASE WHEN page.path IS NULL THEN excluded.cid ELSE page.cid END,
 		name=CASE WHEN page.path IS NULL THEN excluded.name ELSE page.name END,

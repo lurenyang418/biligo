@@ -207,7 +207,7 @@
 						<button
 							type="button"
 							class="bg-muted/20 hover:bg-accent/60 flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors"
-							title="清空 image_proxy_cache 表，图片将按需重新拉取"
+							title="清空网页图片代理缓存，图片将按需重新拉取"
 							data-glossary-ignore="true"
 							onclick={() =>
 								store.requestAction(

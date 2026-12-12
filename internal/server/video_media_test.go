@@ -1,23 +1,17 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"biligo/internal/config"
-	"biligo/internal/database"
 )
 
 func TestLocalPlaybackAndCover(t *testing.T) {
-	raw, dbPath := newLegacyVideoFixture(t)
-	media := t.TempDir()
+	s, db := newV2VideoFixture(t)
+	media := s.cfg.MediaDir
 	for name, contents := range map[string]string{
 		"clip.mp4": "0123456789", "preview.JPG": "image", "locked.m4a": "", "other.txt": "text",
 		"series/clip.mp4": "abcde", "series/Season02-poster.jpg": "poster",
@@ -30,10 +24,10 @@ func TestLocalPlaybackAndCover(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := raw.Exec("UPDATE page SET path=?, image=? WHERE id=1", filepath.Join(media, "clip.mp4"), "preview.JPG"); err != nil {
+	if _, err := db.SQL.Exec("UPDATE page SET path=?, image=? WHERE id=1", filepath.Join(media, "clip.mp4"), "preview.JPG"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw.Exec(`UPDATE page SET path='locked.m4a' WHERE id=2;
+	if _, err := db.SQL.Exec(`UPDATE page SET path='locked.m4a' WHERE id=2;
 		UPDATE page SET path='other.txt' WHERE id=3;
 		UPDATE video SET path='series', season_number=2, ep_id='123' WHERE id=5;`); err != nil {
 		t.Fatal(err)
@@ -45,18 +39,9 @@ func TestLocalPlaybackAndCover(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(media, "outside.mp4")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw.Exec("UPDATE page SET path='outside.mp4' WHERE id=4; UPDATE page SET path=? WHERE id=5", outside); err != nil {
+	if _, err := db.SQL.Exec("UPDATE page SET path='outside.mp4' WHERE id=4; UPDATE page SET path=? WHERE id=5", outside); err != nil {
 		t.Fatal(err)
 	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := database.Open(context.Background(), dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	s := New(config.Config{MediaDir: media}, db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	for _, tc := range []struct {
 		name, method, path, inputRange      string
 		status                              int

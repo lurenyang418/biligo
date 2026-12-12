@@ -75,13 +75,13 @@ func (q VideoListQuery) order() string {
 	}
 	switch q.SortBy {
 	case "name", "upper_name", "created_at", "pubtime":
-		return q.SortBy + direction
+		return "video." + q.SortBy + direction
 	case "is_charge_video":
-		return "is_charge_video" + direction + ", id DESC"
+		return "video.is_charge_video" + direction + ", video.id DESC"
 	case "file_size":
-		return "COALESCE(total_file_size_bytes, 0)" + direction + ", id" + direction
+		return "COALESCE(video.total_file_size_bytes, 0)" + direction + ", video.id" + direction
 	default:
-		return "id" + direction
+		return "video.id" + direction
 	}
 }
 
@@ -107,43 +107,24 @@ func (q VideoListQuery) where(showDeleted bool) (string, []any) {
 		clauses = append(clauses, "video.deleted = 0")
 	}
 
-	regular := []struct {
-		table, column string
-		id            *int32
+	sourceFilters := []struct {
+		kind ScanSourceKind
+		id   *int32
 	}{
-		{"collection", "collection_id", q.Collection}, {"favorite", "favorite_id", q.Favorite},
-		{"submission", "submission_id", q.Submission}, {"watch_later", "watch_later_id", q.WatchLater},
+		{BangumiKind, q.Bangumi},
+		{PugvKind, q.Pugv},
+		{CollectionKind, q.Collection},
+		{FavoriteKind, q.Favorite},
+		{SubmissionKind, q.Submission},
+		{WatchLaterKind, q.WatchLater},
 	}
-	switch {
-	case q.Bangumi != nil || q.Pugv != nil:
-		kind, id := 1, q.Bangumi
-		if id == nil {
-			kind, id = 2, q.Pugv
-		}
-		clauses = append(clauses, "video.source_id = ?", "video.source_type = ?",
-			"(video.is_charge_video = 0 OR "+sourceAllowsCharge("video_source", "source_id")+")")
-		args = append(args, *id, kind)
-	default:
-		var allowAny, noSource, allowSelected []string
-		for _, source := range regular {
-			allow := sourceAllowsCharge(source.table, source.column)
-			allowAny = append(allowAny, "(video."+source.column+" IS NOT NULL AND "+allow+")")
-			noSource = append(noSource, "video."+source.column+" IS NULL")
-			if source.id != nil {
-				clauses = append(clauses, "video."+source.column+" = ?")
-				args = append(args, *source.id)
-				allowSelected = append(allowSelected, allow)
-			}
-		}
-		if len(allowSelected) != 0 {
-			clauses = append(clauses, "(video.is_charge_video = 0 OR ("+strings.Join(allowSelected, " AND ")+"))")
-		} else {
-			allowAny = append(allowAny,
-				"(video.source_type = 1 AND video.source_id IS NOT NULL AND "+sourceAllowsCharge("video_source", "source_id")+")",
-				"("+strings.Join(noSource, " AND ")+" AND (video.source_type IS NULL OR video.source_type <> 1 OR video.source_id IS NULL))")
-			clauses = append(clauses, "(video.is_charge_video = 0 OR "+strings.Join(allowAny, " OR ")+")")
+	for _, f := range sourceFilters {
+		if f.id != nil {
+			clauses = append(clauses, "video.source_id = ?", "EXISTS (SELECT 1 FROM source s WHERE s.id = video.source_id AND s.kind = ?)")
+			args = append(args, *f.id, string(f.kind))
 		}
 	}
+	clauses = append(clauses, "(video.is_charge_video = 0 OR NOT EXISTS (SELECT 1 FROM source s WHERE s.id = video.source_id AND s.download_charge_videos = 0))")
 	if q.Query != nil {
 		clauses = append(clauses, "(video.name LIKE ? OR video.path LIKE ?)")
 		keyword := "%" + *q.Query + "%"
@@ -169,11 +150,6 @@ func (q VideoListQuery) where(showDeleted bool) (string, []any) {
 		clauses = append(clauses, "EXISTS (SELECT 1 FROM page WHERE "+strings.Join(height, " AND ")+")")
 	}
 	return " WHERE " + strings.Join(clauses, " AND "), args
-}
-
-// Only constant table and column names from the query builder reach this helper.
-func sourceAllowsCharge(table, column string) string {
-	return "NOT EXISTS (SELECT 1 FROM " + table + " AS source WHERE source.id = video." + column + " AND source.download_charge_videos = 0)"
 }
 
 func (db *DB) ListVideos(ctx context.Context, q VideoListQuery) (VideoList, error) {
@@ -259,15 +235,11 @@ func readShowDeleted(ctx context.Context, reader settingReader) (bool, error) {
 }
 
 func readVideoRows(ctx context.Context, tx *sql.Tx, where, order string, args []any) ([]VideoInfo, error) {
-	seasonColumn, err := videoSeasonColumn(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, bvid, name, upper_name, path, category,
-		download_status, cover, valid, is_charge_video, skip_reason,
-		COALESCE(CASE WHEN source_type=1 THEN `+seasonColumn+` END,''),
-		COALESCE(CASE WHEN source_type=1 THEN ep_id END,'')
-		FROM video`+where+" ORDER BY "+order+" LIMIT ? OFFSET ?", args...)
+	rows, err := tx.QueryContext(ctx, `SELECT video.id, video.bvid, video.name, video.upper_name, video.path, video.category,
+		video.download_status, video.cover, video.valid, video.is_charge_video, video.skip_reason,
+		COALESCE(CASE WHEN s.kind='bangumi' THEN video.season_id END,''),
+		COALESCE(CASE WHEN s.kind='bangumi' THEN video.ep_id END,'')
+		FROM video LEFT JOIN source s ON s.id = video.source_id`+where+" ORDER BY "+order+" LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -285,23 +257,6 @@ func readVideoRows(ctx context.Context, tx *sql.Tx, where, order string, args []
 		videos = append(videos, video)
 	}
 	return videos, rows.Err()
-}
-
-func videoSeasonColumn(ctx context.Context, tx *sql.Tx) (string, error) {
-	exists, err := videoColumnExists(ctx, tx, "season_id")
-	if err != nil {
-		return "", err
-	}
-	if exists {
-		return "season_id", nil
-	}
-	return "NULL", nil
-}
-
-func videoColumnExists(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
-	var exists bool
-	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pragma_table_info('video') WHERE name=?)", name).Scan(&exists)
-	return exists, err
 }
 
 func decodeDownloadStatus(status uint32) (states [5]uint32) {

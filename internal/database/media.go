@@ -3,10 +3,8 @@ package database
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strconv"
-	"time"
 )
 
 type VideoMedia struct {
@@ -27,37 +25,6 @@ type VideoLink struct {
 	EpisodeID  *string `json:"-"`
 }
 
-// PlayStreamCache reads a fresh playback response for one page.
-func (db *DB) PlayStreamCache(ctx context.Context, pageID int32, maxAge time.Duration, dst any) (bool, error) {
-	var payload string
-	var updated int64
-	err := db.SQL.QueryRowContext(ctx, `SELECT payload_json, updated_at FROM biligo_page_play_stream_cache WHERE page_id=?`, pageID).Scan(&payload, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if time.Since(time.Unix(updated, 0)) > maxAge {
-		return false, nil
-	}
-	if err := json.Unmarshal([]byte(payload), dst); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// SavePlayStreamCache stores the already validated playback response.
-func (db *DB) SavePlayStreamCache(ctx context.Context, pageID int32, value any) error {
-	payload, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	_, err = db.SQL.ExecContext(ctx, `INSERT INTO biligo_page_play_stream_cache(page_id,payload_json,updated_at) VALUES(?,?,?)
-		ON CONFLICT(page_id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at`, pageID, string(payload), time.Now().Unix())
-	return err
-}
-
 func (db *DB) VideoMedia(ctx context.Context, key string, pageFirst bool) (VideoMedia, error) {
 	var media VideoMedia
 	tx, err := db.SQL.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -76,7 +43,6 @@ func (db *DB) VideoMedia(ctx context.Context, key string, pageFirst bool) (Video
 	if numeric && pageFirst {
 		err = tx.QueryRowContext(ctx, "SELECT CASE WHEN video.deleted=0 THEN page.path END FROM page JOIN video ON video.id=page.video_id WHERE page.id=?", id).Scan(&media.Path)
 		if err == nil {
-			// A numeric page ID takes priority even if that page has no file.
 			return media, tx.Commit()
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -121,11 +87,15 @@ func (db *DB) VideoLink(ctx context.Context, key string) (VideoLink, error) {
 	if !present {
 		return link, sql.ErrNoRows
 	}
+	var kindRaw string
+	var epID string
 	if id, numeric := mediaID(key); numeric {
 		err = tx.QueryRowContext(ctx, `SELECT video.bvid, video.name || ' - ' || page.name,
-			video.source_type, video.ep_id FROM page JOIN video ON video.id=page.video_id WHERE page.id=?`, id).
-			Scan(&link.BVID, &link.Title, &link.SourceType, &link.EpisodeID)
+			COALESCE(s.kind,''), video.ep_id FROM page JOIN video ON video.id=page.video_id
+			LEFT JOIN source s ON s.id=video.source_id WHERE page.id=?`, id).
+			Scan(&link.BVID, &link.Title, &kindRaw, &epID)
 		if err == nil {
+			fillLinkSource(&link, kindRaw, epID)
 			return link, tx.Commit()
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -133,12 +103,25 @@ func (db *DB) VideoLink(ctx context.Context, key string) (VideoLink, error) {
 		}
 	}
 	where, param := mediaVideoKey(key)
-	if err := tx.QueryRowContext(ctx, `SELECT bvid, name, source_type, ep_id FROM video WHERE `+where+
+	if err := tx.QueryRowContext(ctx, `SELECT video.bvid, video.name, COALESCE(s.kind,''), video.ep_id
+		FROM video LEFT JOIN source s ON s.id=video.source_id WHERE `+where+
 		" AND EXISTS (SELECT 1 FROM page WHERE page.video_id=video.id) ORDER BY video.id LIMIT 1", param).
-		Scan(&link.BVID, &link.Title, &link.SourceType, &link.EpisodeID); err != nil {
+		Scan(&link.BVID, &link.Title, &kindRaw, &epID); err != nil {
 		return link, err
 	}
+	fillLinkSource(&link, kindRaw, epID)
 	return link, tx.Commit()
+}
+
+func fillLinkSource(link *VideoLink, kindRaw, epID string) {
+	if epType := ScanSourceKind(kindRaw).EpisodeType(); epType != 0 {
+		v := int32(epType)
+		link.SourceType = &v
+	}
+	if epID != "" {
+		e := epID
+		link.EpisodeID = &e
+	}
 }
 
 func mediaID(key string) (int32, bool) {
@@ -151,74 +134,4 @@ func mediaVideoKey(key string) (string, any) {
 		return "video.id=?", id
 	}
 	return "video.bvid=?", key
-}
-
-// PageMediaPath resolves a page ID without falling back to a video with the same ID.
-func (db *DB) PageMediaPath(ctx context.Context, id int32) (*string, error) {
-	tx, err := db.SQL.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	present, err := videoTablesPresent(ctx, tx, db.ReadOnly)
-	if err != nil {
-		return nil, err
-	}
-	if !present {
-		return nil, sql.ErrNoRows
-	}
-	var path *string
-	if err := tx.QueryRowContext(ctx, "SELECT page.path FROM page JOIN video ON video.id=page.video_id WHERE page.id=? AND video.deleted=0", id).Scan(&path); err != nil {
-		return nil, err
-	}
-	return path, tx.Commit()
-}
-
-type VideoPlayPage struct {
-	PageID     int32
-	VideoID    int32
-	BVID       string
-	Title      string
-	CID        int64
-	Duration   int64
-	SourceType *int32
-	EpisodeID  *string
-}
-
-// VideoPlayPage resolves a page ID, video ID, or BVID to the upstream playback identity.
-func (db *DB) VideoPlayPage(ctx context.Context, key string) (VideoPlayPage, error) {
-	var page VideoPlayPage
-	tx, err := db.SQL.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return page, err
-	}
-	defer tx.Rollback()
-	if present, err := videoTablesPresent(ctx, tx, db.ReadOnly); err != nil {
-		return page, err
-	} else if !present {
-		return page, sql.ErrNoRows
-	}
-	if id, numeric := mediaID(key); numeric {
-		var deleted bool
-		err = tx.QueryRowContext(ctx, `SELECT p.id,v.id,v.bvid,v.name || ' - ' || p.name,p.cid,p.duration,v.source_type,v.ep_id,v.deleted
-			FROM page p JOIN video v ON v.id=p.video_id WHERE p.id=?`, id).Scan(
-			&page.PageID, &page.VideoID, &page.BVID, &page.Title, &page.CID, &page.Duration, &page.SourceType, &page.EpisodeID, &deleted)
-		if err == nil {
-			if deleted {
-				return page, sql.ErrNoRows
-			}
-			return page, tx.Commit()
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return page, err
-		}
-	}
-	where, value := mediaVideoKey(key)
-	err = tx.QueryRowContext(ctx, `SELECT p.id,v.id,v.bvid,v.name || ' - ' || p.name,p.cid,p.duration,v.source_type,v.ep_id
-		FROM video v JOIN page p ON p.video_id=v.id WHERE `+where+` AND v.deleted=0 ORDER BY p.pid,p.id LIMIT 1`, value).Scan(
-		&page.PageID, &page.VideoID, &page.BVID, &page.Title, &page.CID, &page.Duration, &page.SourceType, &page.EpisodeID)
-	if err != nil {
-		return page, err
-	}
-	return page, tx.Commit()
 }

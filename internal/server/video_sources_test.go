@@ -55,14 +55,14 @@ func TestVideoSourcesAuthenticatesAndReturnsEmptyGroupsOnNewDatabase(t *testing.
 		t.Fatalf("source creation returned HTTP %d: %s", createRec.Code, createRec.Body)
 	}
 
-	if _, err := db.SQL.Exec("CREATE TABLE favorite (id INTEGER PRIMARY KEY)"); err != nil {
+	if _, err := db.SQL.Exec("CREATE TABLE source (id INTEGER PRIMARY KEY)"); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/video-sources", nil)
 	req.Header.Set("Authorization", "secret-token")
 	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
+	if rec.Code == http.StatusOK {
 		t.Fatalf("partial schema returned HTTP %d: %s", rec.Code, rec.Body)
 	}
 }

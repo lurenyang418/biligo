@@ -24,8 +24,7 @@ func (db *DB) SetSourceDeletedMode(ctx context.Context, kind ScanSourceKind, id 
 	}
 	defer tx.Rollback()
 	var sourceEnabled bool
-	where := " WHERE id=?" + kind.sourceScope()
-	err = tx.QueryRowContext(ctx, "SELECT scan_deleted_videos,scan_deleted_videos_once,enabled FROM "+kind.table()+where, id).
+	err = tx.QueryRowContext(ctx, "SELECT scan_deleted_videos,scan_deleted_videos_once,enabled FROM source WHERE id=? AND kind=?", id, string(kind)).
 		Scan(&modes.Persistent, &modes.Once, &sourceEnabled)
 	if err != nil {
 		return modes, err
@@ -43,12 +42,10 @@ func (db *DB) SetSourceDeletedMode(ctx context.Context, kind ScanSourceKind, id 
 		}
 	}
 	if before != modes {
-		if _, err := tx.ExecContext(ctx, "UPDATE "+kind.table()+" SET scan_deleted_videos=?,scan_deleted_videos_once=?"+where,
-			modes.Persistent, modes.Once, id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE source SET scan_deleted_videos=?,scan_deleted_videos_once=? WHERE id=? AND kind=?",
+			modes.Persistent, modes.Once, id, string(kind)); err != nil {
 			return modes, err
 		}
-		// A scan started under the previous mode cannot consume a newly set
-		// one-shot option or write restored records after it is disabled.
 		if err := replaceSourceScan(ctx, tx, kind, id, sourceEnabled); err != nil {
 			return modes, err
 		}
@@ -56,22 +53,15 @@ func (db *DB) SetSourceDeletedMode(ctx context.Context, kind ScanSourceKind, id 
 	return modes, tx.Commit()
 }
 
-func sourceRestoresDeleted(kind ScanSourceKind) string {
-	return "EXISTS(SELECT 1 FROM " + kind.table() + " WHERE id=?" + kind.sourceScope() +
-		" AND enabled=1 AND (scan_deleted_videos=1 OR scan_deleted_videos_once=1))"
+func sourceRestoresDeleted() string {
+	return "EXISTS(SELECT 1 FROM source WHERE id=? AND kind=? AND enabled=1 AND (scan_deleted_videos=1 OR scan_deleted_videos_once=1))"
 }
 
 func (db *DB) restoreListedVideo(ctx context.Context, tx *sql.Tx, kind ScanSourceKind, sourceID int32, videoID int64) error {
-	set := "deleted=0,valid=1"
-	if db.LegacyCatalog {
-		set += ",auto_download=1"
-	}
-	// The caller has matched this result to the source and verified its lease.
-	// Keep downloaded page IDs, files and their CID snapshots intact.
-	_, err := tx.ExecContext(ctx, "UPDATE video SET "+set+" WHERE id=? AND deleted=1 AND "+sourceRestoresDeleted(kind)+
+	_, err := tx.ExecContext(ctx, "UPDATE video SET deleted=0,valid=1 WHERE id=? AND deleted=1 AND "+sourceRestoresDeleted()+
 		` AND NOT EXISTS(SELECT 1 FROM task_queue WHERE task_type=? AND dedupe_key=CAST(video.id AS TEXT)
 			AND (status IN ('pending','processing') OR
 				(status IN ('failed','cancelled') AND json_extract(CASE WHEN json_valid(task_data) THEN task_data ELSE '{}' END,'$.marked')=1
-				AND EXISTS(SELECT 1 FROM page WHERE page.video_id=video.id))))`, videoID, sourceID, DeleteVideoTask)
+				AND EXISTS(SELECT 1 FROM page WHERE page.video_id=video.id))))`, videoID, sourceID, string(kind), DeleteVideoTask)
 	return err
 }

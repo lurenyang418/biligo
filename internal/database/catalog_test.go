@@ -3,9 +3,7 @@ package database
 import (
 	"context"
 	"errors"
-	"reflect"
 	"testing"
-	"time"
 )
 
 func TestCatalogMigrationReopensAndQueuesAtomically(t *testing.T) {
@@ -44,31 +42,5 @@ func TestCatalogMigrationReopensAndQueuesAtomically(t *testing.T) {
 	}
 	if _, err := db.CreateFavorite(ctx, 42, "duplicate", "favorites", FavoriteOptions{}); !errors.Is(err, ErrFavoriteExists) {
 		t.Fatalf("duplicate source: %v", err)
-	}
-}
-
-func TestPlayStreamCacheExpires(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newQueueDB(t)
-	defer db.Close()
-	if err := db.InitializeCatalog(ctx); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{"success": true, "video_streams": []any{map[string]any{"url": "https://upos-sz-mirrorcos.bilivideo.com/v"}}}
-	if err := db.SavePlayStreamCache(ctx, 17, want); err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]any
-	if hit, err := db.PlayStreamCache(ctx, 17, time.Minute, &got); err != nil || !hit {
-		t.Fatalf("fresh cache: hit=%v err=%v", hit, err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("cached payload mismatch: got=%v want=%v", got, want)
-	}
-	if _, err := db.SQL.ExecContext(ctx, `UPDATE biligo_page_play_stream_cache SET updated_at=? WHERE page_id=17`, time.Now().Add(-2*time.Hour).Unix()); err != nil {
-		t.Fatal(err)
-	}
-	if hit, err := db.PlayStreamCache(ctx, 17, 45*time.Minute, &got); err != nil || hit {
-		t.Fatalf("expired cache: hit=%v err=%v", hit, err)
 	}
 }

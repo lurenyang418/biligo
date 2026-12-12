@@ -13,8 +13,8 @@ func TestDownloadProgressUpgradesExistingQueueAndResetsOnReclaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := before.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,name,path,enabled) VALUES(1,42,'fixture','favorites',1);
-		INSERT INTO video(id,bvid,name,favorite_id) VALUES(1,'BV1abcdefgh2','fixture video',1);
+		INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES(1,'favorite','42','fixture','favorites',1,'{"f_id":42}');
+		INSERT INTO video(id,bvid,name,source_id) VALUES(1,'BV1abcdefgh2','fixture video',1);
 		INSERT INTO page(id,video_id,pid,cid,name) VALUES(1,1,1,44,'part one');
 	`); err != nil {
 		t.Fatal(err)

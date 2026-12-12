@@ -38,7 +38,7 @@ func (db *DB) Ingests(ctx context.Context, recent bool, limit int) ([]IngestItem
 	}
 
 	date := "coalesce(datetime(v.created_at,'+8 hours'),cast(v.created_at as text))"
-	if db.LegacyCatalog || db.ReadOnly {
+	if db.ReadOnly {
 		date = "coalesce(datetime(v.created_at),cast(v.created_at as text))"
 	}
 	selectFields := "SELECT v.id,v.name,v.upper_name,v.path,v.download_status,v.deleted," + shareCopy

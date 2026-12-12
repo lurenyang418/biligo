@@ -52,14 +52,5 @@ func (db *DB) SaveCredential(ctx context.Context, credential *bilibili.Credentia
 	if _, err := tx.ExecContext(ctx, "DELETE FROM config_items WHERE key_name=?", pendingCredentialConfirmation); err != nil {
 		return err
 	}
-	if err := recordCredentialChange(ctx, tx); err != nil {
-		return err
-	}
 	return tx.Commit()
-}
-
-func recordCredentialChange(ctx context.Context, tx *sql.Tx) error {
-	// Keep the change record without making a second persistent copy of secrets.
-	_, err := tx.ExecContext(ctx, `INSERT INTO config_changes(key_name,new_value) VALUES('credential',?)`, `"[redacted]"`)
-	return err
 }

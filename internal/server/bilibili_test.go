@@ -18,7 +18,7 @@ type upstreamFixture func(*http.Request) (*http.Response, error)
 func (f upstreamFixture) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestBiliCredentialAndFavoritesHTTP(t *testing.T) {
-	s, db := newTestServer(t, "secret-token")
+	s, _ := newTestServer(t, "secret-token")
 	s.bili = bilibili.New(upstreamFixture(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
 		case "/x/web-interface/nav", "/x/v3/fav/folder/created/list-all", "/x/v3/fav/folder/info":
@@ -54,10 +54,6 @@ func TestBiliCredentialAndFavoritesHTTP(t *testing.T) {
 	}
 	if rec := request("PUT", "/api/credential", "secret-token", cred); rec.Code != http.StatusOK {
 		t.Fatalf("save: %s", rec.Body)
-	}
-	var history string
-	if err := db.SQL.QueryRow("SELECT new_value FROM config_changes WHERE key_name='credential'").Scan(&history); err != nil || history != `"[redacted]"` {
-		t.Fatalf("credential history policy: %v", err)
 	}
 	for _, tc := range []struct{ path, contains string }{
 		{"/api/auth/current-user", `"user_id":"9007199254740993"`},

@@ -84,7 +84,7 @@ func TestSubmissionUGCAndStandaloneMultiPageShareSeasonalLibrary(t *testing.T) {
 	call("PUT", "/api/config", `{"collection_folder_mode":"up_seasonal","collection_unified_name":"S{{season_pad}}E{{episode_pad}}"}`)
 	// A previously stored single page has no UGC classification. Its original
 	// download location remains authoritative when membership is backfilled.
-	if _, err := db.SQL.ExecContext(ctx, `INSERT INTO video(id,bvid,name,submission_id,favtime) VALUES(50,'BV1abcdefgh4','Cached',1,1700);
+	if _, err := db.SQL.ExecContext(ctx, `INSERT INTO video(id,bvid,name,source_id,favtime) VALUES(50,'BV1abcdefgh4','Cached',1,1700);
 		INSERT INTO page(video_id,pid,cid,path) VALUES(50,1,10,'uploads/previous.mp4')`); err != nil {
 		t.Fatal(err)
 	}

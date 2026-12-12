@@ -57,8 +57,7 @@ func (db *DB) Dashboard(ctx context.Context, now time.Time, scheduled bool) (Das
 		{PugvKind, &result.EnabledPugv, &result.TotalPugv},
 		{WatchLaterKind, &enabledWatchLater, &result.TotalWatchLater},
 	} {
-		query := "SELECT COUNT(*), COUNT(CASE WHEN enabled=1 THEN 1 END) FROM " + source.kind.table() + " WHERE 1=1" + source.kind.sourceScope()
-		if err := tx.QueryRowContext(ctx, query).Scan(source.total, source.enabled); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COUNT(CASE WHEN enabled=1 THEN 1 END) FROM source WHERE kind=?", string(source.kind)).Scan(source.total, source.enabled); err != nil {
 			return result, err
 		}
 	}
@@ -70,7 +69,7 @@ func (db *DB) Dashboard(ctx context.Context, now time.Time, scheduled bool) (Das
 	status.InactiveSources = status.TotalSources - status.ActiveSources
 
 	catalogNow := now.UTC()
-	if db.LegacyCatalog || db.ReadOnly {
+	if db.ReadOnly {
 		catalogNow = catalogNow.In(time.FixedZone("UTC+8", 8*60*60))
 	}
 	first := catalogNow.AddDate(0, 0, -6).Format(time.DateOnly)

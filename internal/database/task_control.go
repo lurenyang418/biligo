@@ -174,7 +174,7 @@ func (db *DB) ScheduleConfiguredSourceScans(ctx context.Context, now time.Time, 
 }
 
 func enqueueEnabledSources(ctx context.Context, tx *sql.Tx, kind ScanSourceKind, batchID string) (int, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id FROM "+kind.table()+" WHERE enabled=1"+kind.sourceScope()+" ORDER BY id")
+	rows, err := tx.QueryContext(ctx, "SELECT id FROM source WHERE kind=? AND enabled=1 ORDER BY id", string(kind))
 	if err != nil {
 		return 0, err
 	}
@@ -212,7 +212,7 @@ func (db *DB) SetSourceEnabled(ctx context.Context, kind ScanSourceKind, id int3
 			return err
 		}
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE "+kind.table()+" SET enabled=? WHERE id=?"+kind.sourceScope(), enabled, id)
+	result, err := tx.ExecContext(ctx, "UPDATE source SET enabled=? WHERE id=? AND kind=?", enabled, id, string(kind))
 	if err != nil {
 		return err
 	}

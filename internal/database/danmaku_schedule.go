@@ -11,16 +11,11 @@ import (
 
 const scheduledDanmakuLimit = 64
 
-// A video can belong to several sources. Any enabled source that downloads
-// danmaku qualifies the page, except sources configured to keep only M4A.
 const scheduledDanmakuEligible = `p.path<>'' AND p.cid>0 AND v.valid=1 AND v.deleted=0
-	AND (p.download_status & (7 << 9))=(7 << 9) AND EXISTS (SELECT 1 FROM (
-		SELECT enabled,download_danmaku,audio_only,audio_only_m4a_only FROM favorite WHERE id=v.favorite_id
-		UNION ALL SELECT enabled,download_danmaku,audio_only,audio_only_m4a_only FROM collection WHERE id=v.collection_id
-		UNION ALL SELECT enabled,download_danmaku,audio_only,audio_only_m4a_only FROM submission WHERE id=v.submission_id
-		UNION ALL SELECT enabled,download_danmaku,audio_only,audio_only_m4a_only FROM watch_later WHERE id=v.watch_later_id
-		UNION ALL SELECT enabled,download_danmaku,audio_only,audio_only_m4a_only FROM video_source WHERE v.source_type=1 AND type=1 AND id=v.source_id
-	) s WHERE s.enabled=1 AND s.download_danmaku=1 AND NOT (s.audio_only IS 1 AND s.audio_only_m4a_only IS 1))`
+	AND (p.download_status & (7 << 9))=(7 << 9) AND EXISTS (
+		SELECT 1 FROM source s WHERE s.id=v.source_id AND s.kind<>'pugv'
+		AND s.enabled=1 AND s.download_danmaku=1 AND NOT (s.audio_only IS 1 AND s.audio_only_m4a_only IS 1)
+	)`
 
 type DanmakuPayload struct {
 	PageID    int32 `json:"page_id"`
@@ -143,7 +138,7 @@ func readScheduledDanmakuPages(ctx context.Context, tx *sql.Tx, after int32, now
 func (db *DB) danmakuTime(raw string) time.Time {
 	seconds, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
-		seconds = catalogTimestamp(raw, db.LegacyCatalog)
+		seconds = catalogTimestamp(raw)
 	}
 	if seconds <= 0 {
 		return time.Time{}
@@ -152,8 +147,5 @@ func (db *DB) danmakuTime(raw string) time.Time {
 }
 
 func (db *DB) danmakuTimestamp(at time.Time) string {
-	if db.LegacyCatalog {
-		return legacyTimestamp(at.Unix())
-	}
 	return timeField(at.Unix())
 }

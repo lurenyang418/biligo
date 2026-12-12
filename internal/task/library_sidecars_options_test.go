@@ -17,9 +17,9 @@ func TestDownloadLibrarySidecarsRespectsCoverAndNFOFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,name,path,enabled,download_cover,download_nfo,download_danmaku,download_subtitle)
-		VALUES(1,42,'fav','favorites',1,0,0,0,0);
-		INSERT INTO video(id,bvid,name,favorite_id,cover) VALUES(1,'BV1abcdefgh2','Only Video',1,'https://i0.hdslb.com/cover.jpg');
+		INSERT INTO source(id,kind,external_key,name,path,enabled,download_cover,download_nfo,download_danmaku,download_subtitle,meta_json)
+		VALUES(1,'favorite','42','fav','favorites',1,0,0,0,0,'{"f_id":42}');
+		INSERT INTO video(id,bvid,name,source_id,cover) VALUES(1,'BV1abcdefgh2','Only Video',1,'https://i0.hdslb.com/cover.jpg');
 		INSERT INTO page(id,video_id,pid,cid,name,image) VALUES(1,1,1,44,'part 1','https://i0.hdslb.com/thumb.jpg');
 	`); err != nil {
 		t.Fatal(err)

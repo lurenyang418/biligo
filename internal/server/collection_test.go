@@ -138,7 +138,7 @@ func TestCollectionsDiscoveryAndScan(t *testing.T) {
 		}
 	}
 	var seriesPageID int32
-	if err := db.SQL.QueryRow("SELECT p.id FROM page p JOIN video v ON v.id=p.video_id WHERE v.collection_id=2").Scan(&seriesPageID); err != nil {
+	if err := db.SQL.QueryRow("SELECT p.id FROM page p JOIN video v ON v.id=p.video_id WHERE v.source_id=2").Scan(&seriesPageID); err != nil {
 		t.Fatal(err)
 	}
 	page, err := db.DownloadPage(ctx, seriesPageID)

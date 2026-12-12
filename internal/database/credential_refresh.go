@@ -102,9 +102,6 @@ func (db *DB) StageRefreshedCredential(ctx context.Context, refresh *CredentialR
 		pendingCredentialConfirmation, string(previousToken)); err != nil {
 		return err
 	}
-	if err := recordCredentialChange(ctx, tx); err != nil {
-		return err
-	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}

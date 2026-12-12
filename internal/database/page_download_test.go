@@ -25,8 +25,8 @@ func TestSyncVideoDownloadStatusFromPagesAndStartupRepair(t *testing.T) {
 	}
 
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,name,path,enabled) VALUES(1,100,'fav','fav',1);
-		INSERT INTO video(id,bvid,name,favorite_id,download_status) VALUES
+		INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES(1,'favorite','100','fav','fav',1,'{"f_id":100}');
+		INSERT INTO video(id,bvid,name,source_id,download_status) VALUES
 			(1,'BV1','normal',1,0),
 			(2,'BV2','sidecar-fail',1,0),
 			(3,'BV3','m4a-only',1,0),

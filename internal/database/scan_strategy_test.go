@@ -21,15 +21,12 @@ func TestAdaptiveSourceScansRotateAndTrackNewVideos(t *testing.T) {
 	}
 	now := time.Now()
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,name,enabled) VALUES(1,42,'New favorite',1);
-		INSERT INTO collection(id,s_id,m_id,type,name,enabled) VALUES(2,43,44,1,'Collection',1);
-		INSERT INTO submission(id,upper_id,upper_name,enabled,last_scan_at,next_scan_at)
-			VALUES(3,45,'Submission in legacy cooldown',1,?,?);
-		INSERT INTO watch_later(id,enabled) VALUES(4,1);`,
-		timeField(now.Unix()), timeField(now.Add(time.Hour).Unix())); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.SQL.ExecContext(ctx, "INSERT INTO biligo_source_scan_state VALUES('collection',2,?,0,'old-task')", now.Add(-time.Hour).UnixMilli()); err != nil {
+		INSERT INTO source(id,kind,external_key,name,enabled,meta_json,last_scan_ms,no_update_streak,last_scan_task_id) VALUES
+			(1,'favorite','42','New favorite',1,'{"f_id":42}',0,0,''),
+			(2,'collection','44:43:1','Collection',1,'{"s_id":43,"m_id":44,"collection_type":1}',?,0,'old-task'),
+			(3,'submission','45','Submission in cooldown',1,'{"upper_id":45}',?,2,'old-sub'),
+			(4,'watch_later','default','稍后再看',1,'{}',0,0,'')`,
+		now.Add(-time.Hour).UnixMilli(), now.UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	kinds := []string{SyncFavoriteTask, SyncCollectionTask, SyncSubmissionTask}
@@ -58,7 +55,7 @@ func TestAdaptiveSourceScansRotateAndTrackNewVideos(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got int
-		err := conn.SQL.QueryRowContext(ctx, "SELECT no_update_streak FROM biligo_source_scan_state WHERE source_kind=? AND source_id=?", kind, id).Scan(&got)
+		err := conn.SQL.QueryRowContext(ctx, "SELECT no_update_streak FROM source WHERE kind=? AND id=?", string(kind), id).Scan(&got)
 		if err != nil || got != wantStreak {
 			t.Fatalf("streak = %d, want %d (%v)", got, wantStreak, err)
 		}

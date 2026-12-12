@@ -1,37 +1,54 @@
 package server
 
 import (
-	"context"
-	"database/sql"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"biligo/internal/bilibili"
-	"biligo/internal/config"
 	"biligo/internal/database"
 )
 
+func newV2VideoFixture(t *testing.T) (*Server, *database.DB) {
+	t.Helper()
+	ctx := t.Context()
+	s, db := newTestServer(t, "legacy-token")
+	if err := db.InitializeCatalog(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SQL.ExecContext(ctx, `
+		INSERT INTO source(id,kind,external_key,name,path,enabled,audio_only,meta_json) VALUES
+			(1,'favorite','10','Fav','fav',1,0,'{"f_id":10}'),
+			(2,'collection','20:30:1','Col','col',1,0,'{"s_id":30,"m_id":20,"collection_type":1}'),
+			(3,'bangumi','ss98','Bangumi','bg',1,0,'{"season_id":"98"}'),
+			(4,'pugv','ss99','Course','pg',1,1,'{"season_id":"99"}');
+		INSERT INTO video(id,bvid,name,source_id,download_status) VALUES
+			(1,'BV1','One',1,28672),
+			(2,'BV2','Two',1,28672),
+			(4,'BV4','Four',3,28672),
+			(5,'BV5','Five',4,28672),
+			(8,'BV8','Eight',3,28672);
+		INSERT INTO page(id,video_id,pid,cid,name) VALUES
+			(1,1,1,11,'P1'),
+			(2,2,1,12,'P1'),
+			(3,4,1,41,'P1'),
+			(4,5,1,51,'P1'),
+			(5,5,2,52,'P2'),
+			(8,8,1,81,'P1');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	return s, db
+}
+
 func TestLegacyBangumiTitleUsesEpisodeAndCachesLookup(t *testing.T) {
-	raw, path := newLegacyVideoFixture(t)
-	if _, err := raw.Exec("UPDATE video SET ep_id=id WHERE id IN (4,5,8)"); err != nil {
+	s, db := newV2VideoFixture(t)
+	if _, err := db.SQL.Exec("UPDATE video SET ep_id=CAST(id AS TEXT) WHERE id IN (4,5,8)"); err != nil {
 		t.Fatal(err)
 	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := database.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	s := New(config.Config{}, db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	calls := make(map[string]int)
 	s.bili = bilibili.New(upstreamFixture(func(r *http.Request) (*http.Response, error) {
 		episode := r.URL.Query().Get("ep_id")
@@ -130,40 +147,8 @@ func TestVideoDetailHTTPStatus(t *testing.T) {
 	}
 }
 
-func newLegacyVideoFixture(t *testing.T) (*sql.DB, string) {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "hei.sqlite")
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = raw.Close() })
-	for _, name := range []string{"video_sources.sql", "videos.sql"} {
-		body, err := os.ReadFile(filepath.Join("..", "database", "testdata", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := raw.Exec(string(body)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := raw.Exec(`INSERT INTO config_items VALUES ('auth_token', '"legacy-token"')`); err != nil {
-		t.Fatal(err)
-	}
-	return raw, path
-}
-
-func TestVideoReadEndpointsWithLegacyRecords(t *testing.T) {
-	raw, path := newLegacyVideoFixture(t)
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := database.Open(context.Background(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	s := New(config.Config{}, db, slog.New(slog.NewTextHandler(io.Discard, nil)))
+func TestVideoReadEndpointsWithV2Records(t *testing.T) {
+	s, _ := newV2VideoFixture(t)
 	for _, tc := range []struct {
 		path  string
 		check func(*testing.T, json.RawMessage)
@@ -176,7 +161,7 @@ func TestVideoReadEndpointsWithLegacyRecords(t *testing.T) {
 		}},
 		{"/api/videos/5", func(t *testing.T, raw json.RawMessage) {
 			var result database.VideoDetail
-			if err := json.Unmarshal(raw, &result); err != nil || result.Video.ID != 5 || len(result.Pages) != 2 || result.Source == nil || !result.Source.SplitChapters {
+			if err := json.Unmarshal(raw, &result); err != nil || result.Video.ID != 5 || len(result.Pages) != 2 || result.Source == nil || !result.Source.AudioOnly {
 				t.Fatalf("unexpected video detail: %s, error: %v", raw, err)
 			}
 		}},

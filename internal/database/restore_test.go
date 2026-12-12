@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -94,27 +93,5 @@ func assertRestoreVideo(t *testing.T, db *DB, want string) {
 	var got string
 	if err := db.SQL.QueryRowContext(context.Background(), "SELECT bvid FROM video").Scan(&got); err != nil || got != want {
 		t.Fatalf("video = %q, want %q (%v)", got, want, err)
-	}
-}
-
-func TestStageRestoreMigratesHEICopy(t *testing.T) {
-	live, path := newQueueDB(t)
-	ctx := t.Context()
-	if err := live.InitializeCatalog(ctx); err != nil {
-		t.Fatal(err)
-	}
-	const name = "data-backup-20261203-120000.sqlite"
-	sourcePath := filepath.Join(filepath.Dir(path), name)
-	makeHEIFixture(t, sourcePath, 72)
-	if selected, err := live.StageRestore(ctx, name); err != nil || selected != name {
-		t.Fatalf("stage hei backup: %q (%v)", selected, err)
-	}
-	original, err := InspectDatabase(ctx, sourcePath)
-	if err != nil || original.Kind != "hei" {
-		t.Fatalf("original backup changed: %s (%v)", original.Kind, err)
-	}
-	stage, err := InspectDatabase(ctx, restorePath(path))
-	if err != nil || stage.Kind != "biligo" || stage.LegacyMigrationCount != 72 || stage.Counts["video"] != 1 {
-		t.Fatalf("staged legacy copy: %+v (%v)", stage, err)
 	}
 }

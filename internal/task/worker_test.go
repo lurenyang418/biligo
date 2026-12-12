@@ -70,10 +70,10 @@ func TestWorkerRecoversPanicAndRetries(t *testing.T) {
 	w := NewWorker(db, logger, handlers, Options{Workers: 2, RetryDelay: 10 * time.Millisecond, PollInterval: 5 * time.Millisecond})
 	runTestWorker(t, w)
 	statusEventually(t, db, id, database.TaskCompleted)
-	var progress, retries int
-	if err := db.SQL.QueryRow("SELECT progress_done,retry_count FROM task_queue WHERE public_id=?", id).Scan(&progress, &retries); err != nil ||
-		progress != 12 || retries != 1 || attempts.Load() != 2 {
-		t.Fatalf("retry result %d %d %d: %v", progress, retries, attempts.Load(), err)
+	var progress, attemptCount int
+	if err := db.SQL.QueryRow("SELECT progress_done,attempts FROM task_queue WHERE public_id=?", id).Scan(&progress, &attemptCount); err != nil ||
+		progress != 12 || attemptCount != 2 || attempts.Load() != 2 {
+		t.Fatalf("retry result %d %d %d: %v", progress, attemptCount, attempts.Load(), err)
 	}
 }
 
@@ -173,10 +173,10 @@ func TestPauseStopsActiveHandlerWithoutConsumingAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	statusEventually(t, db, id, database.TaskPending)
-	var attempts, retries int
-	if err := db.SQL.QueryRow("SELECT attempts,retry_count FROM task_queue WHERE public_id=?", id).Scan(&attempts, &retries); err != nil ||
-		attempts != 0 || retries != 0 || runs.Load() != 1 {
-		t.Fatalf("pause consumed attempt: %d attempts, %d retries, %d runs, %v", attempts, retries, runs.Load(), err)
+	var attempts int
+	if err := db.SQL.QueryRow("SELECT attempts FROM task_queue WHERE public_id=?", id).Scan(&attempts); err != nil ||
+		attempts != 0 || runs.Load() != 1 {
+		t.Fatalf("pause consumed attempt: %d attempts, %d runs, %v", attempts, runs.Load(), err)
 	}
 	if err := db.SetTasksPaused(ctx, false); err != nil {
 		t.Fatal(err)

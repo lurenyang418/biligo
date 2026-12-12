@@ -18,8 +18,8 @@ func TestSourcePathRelocationKeepsOriginalsUntilCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,path,enabled) VALUES(1,42,'old',1),(2,43,'old',1);
-		INSERT INTO video(id,bvid,name,favorite_id,path) VALUES(1,'one','first',1,'old/nested'),(2,'two','other source',2,'old/nested');
+		INSERT INTO source(id,kind,external_key,path,enabled,meta_json) VALUES(1,'favorite','42','old',1,'{"f_id":42}'),(2,'favorite','43','old',1,'{"f_id":43}');
+		INSERT INTO video(id,bvid,name,source_id,path) VALUES(1,'one','first',1,'old/nested'),(2,'two','other source',2,'old/nested');
 		INSERT INTO page(id,video_id,pid,cid,path) VALUES(1,1,1,42,'old/nested/first.mp4'),
 			(2,1,2,43,'old/nested/shared.mp4'),(3,2,1,43,'old/nested/shared.mp4');
 	`); err != nil {
@@ -71,7 +71,7 @@ func TestSourcePathRelocationKeepsOriginalsUntilCommit(t *testing.T) {
 	checkMissing("new/nested/first.mp4")
 	checkMissing("new/nested/first.en.srt")
 	var directory string
-	if err := db.SQL.QueryRowContext(ctx, "SELECT path FROM favorite WHERE id=1").Scan(&directory); err != nil || directory != "old" {
+	if err := db.SQL.QueryRowContext(ctx, "SELECT path FROM source WHERE id=1").Scan(&directory); err != nil || directory != "old" {
 		t.Fatalf("failed relocation changed source path: %q (%v)", directory, err)
 	}
 

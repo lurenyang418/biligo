@@ -22,7 +22,7 @@ func (db *DB) RetryChargeVideos(ctx context.Context, kind ScanSourceKind, id int
 	}
 	defer tx.Rollback()
 	var enabled, chargeAllowed bool
-	err = tx.QueryRowContext(ctx, "SELECT enabled,download_charge_videos FROM "+kind.table()+" WHERE id=?", id).
+	err = tx.QueryRowContext(ctx, "SELECT enabled,download_charge_videos FROM source WHERE id=? AND kind=?", id, string(kind)).
 		Scan(&enabled, &chargeAllowed)
 	if err != nil {
 		return result, err
@@ -31,16 +31,12 @@ func (db *DB) RetryChargeVideos(ctx context.Context, kind ScanSourceKind, id int
 		return result, ErrChargeRetryDisabled
 	}
 
-	policy := ""
-	if db.LegacyCatalog {
-		policy = " AND v.auto_download=1"
-	}
 	rows, err := tx.QueryContext(ctx, `SELECT p.id FROM page p JOIN video v ON v.id=p.video_id
-		WHERE v.`+kind.videoKey()+`=? AND v.valid=1 AND v.deleted=0 AND v.is_charge_video=1
+		WHERE v.source_id=? AND v.valid=1 AND v.deleted=0 AND v.is_charge_video=1
 		AND p.path IS NULL AND p.cid>0 AND NOT EXISTS (
 			SELECT 1 FROM task_queue t WHERE t.task_type=? AND t.dedupe_key=CAST(p.id AS TEXT)
 			AND t.status IN ('pending','processing')
-		)`+policy+" ORDER BY p.id", id, DownloadFavoritePageTask)
+		) ORDER BY p.id`, id, DownloadFavoritePageTask)
 	if err != nil {
 		return result, err
 	}

@@ -33,7 +33,7 @@ func TestDatabaseStatusUsesOpenDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := response.Data
-	if data.Path != actualPath || data.DBSizeBytes <= 0 || len(data.Tables) != 11 {
+	if data.Path != actualPath || data.DBSizeBytes <= 0 || len(data.Tables) != 6 {
 		t.Fatalf("unexpected database status: %+v", data)
 	}
 	if data.Tables[0].Rows == 0 || data.Tables[len(data.Tables)-1].Rows != 0 {

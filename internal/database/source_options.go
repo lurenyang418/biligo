@@ -2,7 +2,6 @@ package database
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -26,32 +25,13 @@ type SourceOptionsPatch struct {
 	Filter            json.RawMessage `json:"filter_option"`
 }
 
-func (db *DB) PatchSourceOptions(ctx context.Context, kind string, id int32, patch SourceOptionsPatch) (VideoSource, error) {
+func (db *DB) PatchSourceOptions(ctx context.Context, kindRaw string, id int32, patch SourceOptionsPatch) (VideoSource, error) {
 	var source VideoSource
 	if db.ReadOnly {
 		return source, ErrCatalogReadOnly
 	}
-	var table, readColumns string
-	var readKind sourceKind
-	where, whereArgs := "id=?", []any{id}
-	switch kind {
-	case "favorite":
-		table, readColumns, readKind = "favorite", "name,f_id", sourceFavorite
-	case "collection":
-		table, readColumns, readKind = "collection", "name,s_id,m_id,type", sourceCollection
-	case "submission":
-		table, readColumns, readKind = "submission", "upper_name,upper_id,use_dynamic_api,selected_videos", sourceSubmission
-	case "watch_later":
-		table, readColumns, readKind = "watch_later", "'稍后再看'", sourceWatchLater
-	case "bangumi", "pugv":
-		table, readColumns, readKind = "video_source", "name,season_id,media_id,selected_seasons,download_all_seasons", sourceEpisode
-		sourceType := 1
-		if kind == "pugv" {
-			sourceType = 2
-		}
-		where += " AND type=?"
-		whereArgs = append(whereArgs, sourceType)
-	default:
+	kind := ScanSourceKind(kindRaw)
+	if !kind.Supported() {
 		return source, ErrSourceTypeUnsupported
 	}
 	if patch.SubtitleLanguage != nil {
@@ -73,38 +53,32 @@ func (db *DB) PatchSourceOptions(ctx context.Context, kind string, id int32, pat
 		}
 		filter = string(encoded)
 	}
-	query := `UPDATE ` + table + ` SET
-		audio_only=COALESCE(?,audio_only),audio_only_m4a_only=COALESCE(?,audio_only_m4a_only),
-		flat_folder=COALESCE(?,flat_folder),
-		download_charge_videos=COALESCE(?,download_charge_videos),
-		download_cover=COALESCE(?,download_cover),download_nfo=COALESCE(?,download_nfo),
-		download_danmaku=COALESCE(?,download_danmaku),download_subtitle=COALESCE(?,download_subtitle),
-		download_ai_subtitle=COALESCE(?,download_ai_subtitle),ai_subtitle_language=COALESCE(?,ai_subtitle_language),
-		filter_option=CASE WHEN ? THEN ? ELSE filter_option END`
-	args := []any{patch.AudioOnly, patch.M4AOnly, patch.Flat, patch.Charge, patch.Cover, patch.NFO, patch.Danmaku, patch.Subtitle,
-		patch.AISubtitle, patch.SubtitleLanguage, len(patch.Filter) != 0, filter}
-	args = append(args, whereArgs...)
 
 	tx, err := db.SQL.BeginTx(ctx, nil)
 	if err != nil {
 		return source, err
 	}
 	defer tx.Rollback()
-	if readKind == sourceSubmission && patch.DynamicSubmission != nil {
+
+	if kind == SubmissionKind && patch.DynamicSubmission != nil {
 		if err := updateSubmissionScanMode(ctx, tx, id, *patch.DynamicSubmission); err != nil {
 			return source, err
 		}
 	}
-	if err := tx.QueryRowContext(ctx, query+" WHERE "+where+" RETURNING id", args...).Scan(&source.ID); err != nil {
+	_, source, err = scanVideoSourceRow(tx.QueryRowContext(ctx, `UPDATE source SET
+		audio_only=COALESCE(?,audio_only),audio_only_m4a_only=COALESCE(?,audio_only_m4a_only),
+		flat_folder=COALESCE(?,flat_folder),
+		download_charge_videos=COALESCE(?,download_charge_videos),
+		download_cover=COALESCE(?,download_cover),download_nfo=COALESCE(?,download_nfo),
+		download_danmaku=COALESCE(?,download_danmaku),download_subtitle=COALESCE(?,download_subtitle),
+		download_ai_subtitle=COALESCE(?,download_ai_subtitle),ai_subtitle_language=COALESCE(?,ai_subtitle_language),
+		filter_option=CASE WHEN ? THEN ? ELSE filter_option END
+		WHERE id=? AND kind=? RETURNING `+sourceSelectColumns,
+		patch.AudioOnly, patch.M4AOnly, patch.Flat, patch.Charge, patch.Cover, patch.NFO,
+		patch.Danmaku, patch.Subtitle, patch.AISubtitle, patch.SubtitleLanguage,
+		len(patch.Filter) != 0, filter, id, string(kind)))
+	if err != nil {
 		return source, err
 	}
-	var result []VideoSource
-	tail := readColumns + " FROM " + table + " WHERE " + where
-	if err := readSourceRows(ctx, tx, readKind, tail, &result, whereArgs...); err != nil {
-		return source, err
-	}
-	if len(result) != 1 {
-		return source, sql.ErrNoRows
-	}
-	return result[0], tx.Commit()
+	return source, tx.Commit()
 }

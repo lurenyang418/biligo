@@ -103,12 +103,13 @@ func queueScanSummary(ctx context.Context, tx *sql.Tx, batch string, config noti
 	const matching = `FROM biligo_scan_notification_members AS m
 		JOIN biligo_scan_notification_videos AS n ON n.task_id=m.task_id
 		JOIN video AS v ON v.id=n.video_id
+		LEFT JOIN source AS s ON s.id=v.source_id
 		WHERE m.batch_id=? AND m.status='completed' AND v.deleted=0`
 	var count int
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) "+matching, batch).Scan(&count); err != nil || count < config.MinVideos {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT v.name,v.bvid,coalesce(CAST(v.ep_id AS TEXT),''),coalesce(v.source_type,0) `+matching+
+	rows, err := tx.QueryContext(ctx, `SELECT v.name,v.bvid,v.ep_id,COALESCE(s.kind,'') `+matching+
 		" ORDER BY v.id DESC LIMIT 15", batch)
 	if err != nil {
 		return err
@@ -117,9 +118,8 @@ func queueScanSummary(ctx context.Context, tx *sql.Tx, batch string, config noti
 	fmt.Fprintf(&content, "本轮新增 %d 个视频。\n", count)
 	shown := 0
 	for rows.Next() {
-		var title, bvid, episode string
-		var sourceType int
-		if err := rows.Scan(&title, &bvid, &episode, &sourceType); err != nil {
+		var title, bvid, episode, kindRaw string
+		if err := rows.Scan(&title, &bvid, &episode, &kindRaw); err != nil {
 			_ = rows.Close()
 			return err
 		}
@@ -127,7 +127,7 @@ func queueScanSummary(ctx context.Context, tx *sql.Tx, batch string, config noti
 			title = string(chars[:110]) + "…"
 		}
 		fmt.Fprintf(&content, "\n- %s", title)
-		if episode != "" && sourceType == PugvKind.EpisodeType() {
+		if episode != "" && ScanSourceKind(kindRaw) == PugvKind {
 			fmt.Fprintf(&content, " https://www.bilibili.com/cheese/play/ep%s", episode)
 		} else if episode != "" {
 			fmt.Fprintf(&content, " https://www.bilibili.com/bangumi/play/ep%s", episode)

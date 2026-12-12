@@ -150,9 +150,6 @@ func (db *DB) SaveSettings(ctx context.Context, items map[string]json.RawMessage
 		settings[streamFilterKey] = merged
 	}
 	now := time.Now().UTC().Format(time.DateTime)
-	if db.LegacyCatalog {
-		now = legacyTimestamp(time.Now().Unix())
-	}
 	for key, raw := range settings {
 		var old string
 		err := tx.QueryRowContext(ctx, "SELECT value_json FROM config_items WHERE key_name=?", key).Scan(&old)
@@ -162,22 +159,8 @@ func (db *DB) SaveSettings(ctx context.Context, items map[string]json.RawMessage
 		if old == string(raw) {
 			continue
 		}
-		var previous any
-		if err == nil {
-			previous = old
-		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO config_items(key_name,value_json,updated_at) VALUES(?,?,?)
 			ON CONFLICT(key_name) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at`, key, string(raw), now); err != nil {
-			return "", err
-		}
-		auditValue := string(raw)
-		if key == networkProxyKey {
-			auditValue = `"[redacted]"`
-			if previous != nil {
-				previous = auditValue
-			}
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO config_changes(key_name,old_value,new_value,changed_at) VALUES(?,?,?,?)", key, previous, auditValue, now); err != nil {
 			return "", err
 		}
 		if key == "interval" {
@@ -209,32 +192,6 @@ func (db *DB) SaveSettings(ctx context.Context, items map[string]json.RawMessage
 		}
 	}
 	return now, tx.Commit()
-}
-
-func (db *DB) SettingHistory(ctx context.Context, key string, limit int) ([]SettingChange, error) {
-	rows, err := db.SQL.QueryContext(ctx, `SELECT id,key_name,old_value,new_value,CAST(changed_at AS TEXT)
-		FROM config_changes WHERE (?='' OR key_name=?)
-		ORDER BY changed_at DESC,id DESC LIMIT ?`, key, key, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := make([]SettingChange, 0)
-	for rows.Next() {
-		var change SettingChange
-		if err := rows.Scan(&change.ID, &change.Key, &change.Old, &change.New, &change.ChangedAt); err != nil {
-			return nil, err
-		}
-		if !managedSetting(change.Key) || change.Key == networkProxyKey {
-			redacted := `"[redacted]"`
-			change.New = redacted
-			if change.Old != nil {
-				change.Old = &redacted
-			}
-		}
-		items = append(items, change)
-	}
-	return items, rows.Err()
 }
 
 // PublicSettings reads safe values used by the settings and add-source pages.

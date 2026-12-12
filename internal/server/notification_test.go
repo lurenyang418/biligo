@@ -10,7 +10,7 @@ import (
 )
 
 func TestNotificationConfigAndTemporaryTestDelivery(t *testing.T) {
-	s, db := newTestServer(t, "fixture-token")
+	s, _ := newTestServer(t, "fixture-token")
 	requests := make(chan map[string]string, 2)
 	s.notifications.Transport = upstreamFixture(func(r *http.Request) (*http.Response, error) {
 		var message map[string]string
@@ -70,8 +70,4 @@ func TestNotificationConfigAndTemporaryTestDelivery(t *testing.T) {
 		t.Fatal("no webhook sent")
 	}
 	check(http.MethodGet, settings, "", http.StatusOK, `"webhook_bearer_token":"fixture-bearer"`)
-	if changes, err := db.SettingHistory(t.Context(), "notification", 10); err != nil || len(changes) != 2 ||
-		changes[0].New != `"[redacted]"` || changes[0].Old == nil || *changes[0].Old != `"[redacted]"` {
-		t.Fatal("notification changes did not preserve a redacted audit history")
-	}
 }

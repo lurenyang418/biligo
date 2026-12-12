@@ -16,8 +16,9 @@ func TestRetryChargeVideosReusesQueueEntryAndFiltersPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,enabled,download_charge_videos) VALUES (1,42,1,0),(2,43,1,1);
-		INSERT INTO video(id,bvid,name,favorite_id,is_charge_video,download_status) VALUES
+		INSERT INTO source(id,kind,external_key,enabled,download_charge_videos,meta_json) VALUES
+			(1,'favorite','42',1,0,'{"f_id":42}'),(2,'favorite','43',1,1,'{"f_id":43}');
+		INSERT INTO video(id,bvid,name,source_id,is_charge_video,download_status) VALUES
 			(1,'charge-1','charge',1,1,28673),(2,'ordinary','ordinary',1,0,28672),(3,'charge-2','other',2,1,28672);
 		INSERT INTO page(id,video_id,pid,cid,path,download_status) VALUES
 			(1,1,1,42,NULL,97),(2,1,2,43,'existing.mp4',56),(3,2,1,44,NULL,32),
@@ -40,7 +41,7 @@ func TestRetryChargeVideosReusesQueueEntryAndFiltersPages(t *testing.T) {
 	if rec := call("fixture-token"); rec.Code != http.StatusConflict {
 		t.Fatalf("retry with source option disabled: %d %s", rec.Code, rec.Body.String())
 	}
-	if _, err := db.SQL.ExecContext(ctx, "UPDATE favorite SET download_charge_videos=1 WHERE id=1"); err != nil {
+	if _, err := db.SQL.ExecContext(ctx, "UPDATE source SET download_charge_videos=1 WHERE id=1"); err != nil {
 		t.Fatal(err)
 	}
 	rec := call("fixture-token")

@@ -47,10 +47,10 @@ func TestAudioDownloadEmbedsCoverBeforePublication(t *testing.T) {
 			if err := db.SaveCredential(ctx, &credential); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.SQL.ExecContext(ctx, `INSERT INTO favorite(id,f_id,name,path,enabled,audio_only,audio_only_m4a_only,split_chapters_after_download)
-				VALUES(1,42,'fixture','audio',1,1,1,?);
-				INSERT INTO video(id,bvid,name,favorite_id,cover) VALUES(1,'BV1abcdefgh2','fixture',1,'https://i0.hdslb.com/audio-cover.png');
-				INSERT INTO page(id,video_id,pid,cid,name) VALUES(1,1,1,44,'original')`, tc.split); err != nil {
+			if _, err := db.SQL.ExecContext(ctx, `INSERT INTO source(id,kind,external_key,name,path,enabled,audio_only,audio_only_m4a_only,meta_json)
+				VALUES(1,'favorite','42','fixture','audio',1,1,1,'{"f_id":42}');
+				INSERT INTO video(id,bvid,name,source_id,cover) VALUES(1,'BV1abcdefgh2','fixture',1,'https://i0.hdslb.com/audio-cover.png');
+				INSERT INTO page(id,video_id,pid,cid,name) VALUES(1,1,1,44,'original')`); err != nil {
 				t.Fatal(err)
 			}
 			jobID, err := db.QueuePageDownload(ctx, 1)

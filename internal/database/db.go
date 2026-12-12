@@ -17,9 +17,8 @@ import (
 const bootstrapVersion = "bootstrap-config-v1"
 
 type DB struct {
-	SQL           *sql.DB
-	ReadOnly      bool
-	LegacyCatalog bool
+	SQL      *sql.DB
+	ReadOnly bool
 }
 
 func Open(ctx context.Context, path string) (*DB, error) {
@@ -32,7 +31,6 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	}
 
 	readOnly := false
-	legacyCatalog := false
 	if info, statErr := os.Stat(abs); statErr == nil && info.Size() > 0 {
 		probe, probeErr := openSQL(abs, true)
 		if probeErr != nil {
@@ -47,9 +45,8 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		if probeErr == nil && hasMarkerTable != 0 {
 			probeErr = probe.QueryRowContext(ctx, `SELECT
 				count(CASE WHEN version = ? THEN 1 END) = 1
-				AND count(CASE WHEN version NOT IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) THEN 1 END) = 0,
-				count(CASE WHEN version = ? THEN 1 END) = 1
-				FROM biligo_schema_migrations`, bootstrapVersion, bootstrapVersion, taskQueueVersion, catalogVersion, watchLaterCatalogVersion, collectionCatalogVersion, submissionCatalogVersion, chapterCatalogVersion, chapterSeasonVersion, groupChaptersVersion, mediaMetadataVersion, playStreamCacheVersion, scanNotificationVersion, videoSeasonVersion, videoEpisodeNumberVersion, sourceSidecarsVersion, scanStrategyVersion, submissionSeasonsVersion, downloadProgressVersion, downloadAverageVersion, downloadSamplesVersion, heiOverlayVersion, heiOverlayVersion).Scan(&hasBiligoMarker, &legacyCatalog)
+				AND count(CASE WHEN version NOT IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) THEN 1 END) = 0
+				FROM biligo_schema_migrations`, bootstrapVersion, bootstrapVersion, taskQueueVersion, catalogVersion, schemaV2Version, watchLaterCatalogVersion, collectionCatalogVersion, submissionCatalogVersion, chapterCatalogVersion, chapterSeasonVersion, groupChaptersVersion, mediaMetadataVersion, playStreamCacheVersion, scanNotificationVersion, videoSeasonVersion, videoEpisodeNumberVersion, sourceSidecarsVersion, scanStrategyVersion, submissionSeasonsVersion, downloadProgressVersion, downloadAverageVersion, downloadSamplesVersion).Scan(&hasBiligoMarker)
 		}
 		_ = probe.Close()
 		if probeErr != nil {
@@ -82,7 +79,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("ping sqlite database: %w", err)
 	}
-	return &DB{SQL: sqlDB, ReadOnly: readOnly, LegacyCatalog: !readOnly && legacyCatalog}, nil
+	return &DB{SQL: sqlDB, ReadOnly: readOnly}, nil
 }
 
 func openSQL(path string, readOnly bool) (*sql.DB, error) {
@@ -117,8 +114,6 @@ func (db *DB) InitializeEmptyDatabase(ctx context.Context) (bool, error) {
 	defer tx.Rollback()
 	statements := []string{
 		`CREATE TABLE config_items (key_name VARCHAR(100) PRIMARY KEY NOT NULL, value_json TEXT NOT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-		`CREATE TABLE config_changes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, key_name VARCHAR(100) NOT NULL, old_value TEXT, new_value TEXT NOT NULL, changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-		`CREATE INDEX idx_config_change_key_time ON config_changes (key_name, changed_at)`,
 		`CREATE TABLE biligo_schema_migrations (version TEXT PRIMARY KEY NOT NULL, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	}
 	for _, statement := range statements {
@@ -182,9 +177,6 @@ func (db *DB) SetInitialAuthToken(ctx context.Context, token string) (bool, erro
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO config_items(key_name,value_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(key_name) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP`, "auth_token", string(encoded)); err != nil {
-		return false, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO config_changes(key_name,old_value,new_value,changed_at) VALUES(?,?,?,CURRENT_TIMESTAMP)`, "auth_token", nullableString(raw), string(encoded)); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

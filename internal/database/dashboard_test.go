@@ -13,9 +13,10 @@ func TestDashboardSummarizesSourcesAndScans(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 3, 16, 30, 0, 0, time.UTC)
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(f_id,enabled) VALUES (12,1),(13,0);
-		INSERT INTO watch_later(enabled) VALUES (1),(0);
-		INSERT INTO video_source(type,enabled) VALUES (1,1),(2,0),(3,1);
+		INSERT INTO source(kind,external_key,enabled) VALUES
+			('favorite','12',1),('favorite','13',0),
+			('watch_later','default',1),
+			('bangumi','ss1',1),('pugv','ss2',0);
 		INSERT INTO video(bvid,name,created_at) VALUES ('old','old','2026-11-26 23:59:59'),
 			('first','first','2026-11-27 00:00:00'),('today','today','2026-12-03 00:00:00'),
 			('future','future','2026-12-04 00:00:00');
@@ -35,7 +36,7 @@ func TestDashboardSummarizesSourcesAndScans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.EnableWatchLater || got.TotalWatchLater != 2 || got.EnabledBangumi != 1 || got.TotalPugv != 1 {
+	if !got.EnableWatchLater || got.TotalWatchLater != 1 || got.EnabledBangumi != 1 || got.TotalPugv != 1 {
 		t.Fatalf("unexpected source totals: %+v", got)
 	}
 	status := got.MonitoringStatus

@@ -27,8 +27,8 @@ func (db *DB) PageMediaMetadata(ctx context.Context, id int32) (PageMediaMetadat
 	err := db.SQL.QueryRowContext(ctx, `SELECT v.name,p.name,v.upper_name,v.cover,COALESCE(p.image,''),
 		v.intro,COALESCE(CAST(v.pubtime AS TEXT),''),COALESCE(CAST(v.favtime AS TEXT),''),p.duration,COALESCE(v.season_number,1),
 		(SELECT count(*) FROM page sibling WHERE sibling.video_id=v.id)>1,
-		v.collection_id IS NOT NULL OR (v.submission_id IS NOT NULL AND NULLIF(trim(v.season_id),'') IS NOT NULL)
-		FROM page p JOIN video v ON p.video_id=v.id WHERE p.id=?`, id).
+		s.kind='collection' OR (s.kind='submission' AND NULLIF(trim(v.season_id),'') IS NOT NULL)
+		FROM page p JOIN video v ON p.video_id=v.id LEFT JOIN source s ON s.id=v.source_id WHERE p.id=?`, id).
 		Scan(&item.VideoTitle, &item.PageTitle, &item.Author, &item.Cover, &item.Thumbnail,
 			&item.Plot, &item.Pubtime, &item.Favtime, &item.Duration, &item.Season, &item.MultiPage, &item.Collection)
 	return item, err

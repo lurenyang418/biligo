@@ -18,11 +18,6 @@ const (
 	legacyScanStrategyKey = "submission_scan_strategy"
 )
 
-const scanStrategySchema = `CREATE TABLE biligo_source_scan_state (
-	source_kind TEXT NOT NULL, source_id INTEGER NOT NULL, last_scan_ms INTEGER NOT NULL,
-	no_update_streak INTEGER NOT NULL, task_id TEXT NOT NULL, PRIMARY KEY(source_kind,source_id)
-)`
-
 type ScanStrategy struct {
 	BatchSize int  `json:"submission_scan_batch_size"`
 	Adaptive  bool `json:"submission_adaptive_scan"`
@@ -118,12 +113,13 @@ func recordScanCompletion(ctx context.Context, tx *sql.Tx, kind ScanSourceKind, 
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO biligo_source_scan_state(source_kind, source_id, last_scan_ms, no_update_streak, task_id)
-		SELECT ?,?, ?,CASE WHEN ? AND COALESCE(json_extract(task_data,'$.discovered_video'),0)=0 THEN 1 ELSE 0 END,public_id
-		FROM task_queue WHERE public_id=?
-		ON CONFLICT(source_kind,source_id) DO UPDATE SET last_scan_ms=excluded.last_scan_ms,task_id=excluded.task_id,
-			no_update_streak=CASE WHEN excluded.no_update_streak=0 THEN 0 ELSE min(no_update_streak+1,4) END
-		WHERE biligo_source_scan_state.task_id<>excluded.task_id`, kind, id, time.Now().UnixMilli(), strategy.Adaptive, job.ID)
+	_, err = tx.ExecContext(ctx, `UPDATE source SET
+		last_scan_ms=?,
+		no_update_streak=CASE WHEN ? AND COALESCE((SELECT json_extract(task_data,'$.discovered_video') FROM task_queue WHERE public_id=?),0)=0
+			THEN min(no_update_streak+1,4) ELSE 0 END,
+		last_scan_task_id=?
+		WHERE id=? AND kind=? AND last_scan_task_id<>?`,
+		time.Now().UnixMilli(), strategy.Adaptive, job.ID, job.ID, id, string(kind), job.ID)
 	return err
 }
 
@@ -136,37 +132,28 @@ type scheduledSource struct {
 func (db *DB) strategySources(ctx context.Context, tx *sql.Tx, now time.Time, interval time.Duration, strategy ScanStrategy) ([]scheduledSource, error) {
 	var result []scheduledSource
 	for _, kind := range []ScanSourceKind{FavoriteKind, CollectionKind, SubmissionKind} {
-		legacyFields := "NULL,NULL"
-		if kind == SubmissionKind {
-			legacyFields = "s.last_scan_at,s.next_scan_at"
-		}
 		taskType := scanSourceSpec(kind, 0).Type
-		rows, err := tx.QueryContext(ctx, `SELECT s.id,state.last_scan_ms,COALESCE(state.no_update_streak,0),`+legacyFields+`,
+		rows, err := tx.QueryContext(ctx, `SELECT s.id, s.last_scan_ms, s.no_update_streak,
 			(SELECT max(CAST(strftime('%s',t.created_at) AS INTEGER)) FROM task_queue t
 				WHERE t.task_type=? AND t.dedupe_key=CAST(s.id AS TEXT) AND t.status='failed')
-			FROM `+kind.table()+` s LEFT JOIN biligo_source_scan_state state ON state.source_kind=? AND state.source_id=s.id
-			WHERE s.enabled=1 AND NOT EXISTS (SELECT 1 FROM task_queue t
+			FROM source s
+			WHERE s.kind=? AND s.enabled=1 AND NOT EXISTS (SELECT 1 FROM task_queue t
 				WHERE t.task_type=? AND t.dedupe_key=CAST(s.id AS TEXT) AND t.status IN ('pending','processing'))`,
-			taskType, kind, taskType)
+			taskType, string(kind), taskType)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			source := scheduledSource{kind: kind}
-			var last, failedAt sql.NullInt64
-			var oldLast, oldDue sql.NullString
+			var failedAt sql.NullInt64
 			var streak int
-			if err := rows.Scan(&source.id, &last, &streak, &oldLast, &oldDue, &failedAt); err != nil {
+			if err := rows.Scan(&source.id, &source.lastScan, &streak, &failedAt); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			source.lastScan = last.Int64
 			var due time.Time
-			if last.Valid {
+			if source.lastScan > 0 {
 				due = time.UnixMilli(source.lastScan).Add(adaptiveScanDelay(interval, streak, strategy.MaxHours))
-			} else {
-				source.lastScan = catalogTimestamp(oldLast.String, db.LegacyCatalog) * 1000
-				due = time.Unix(catalogTimestamp(oldDue.String, db.LegacyCatalog), 0)
 			}
 			if !strategy.Adaptive || !now.Before(due) {
 				source.lastScan = max(source.lastScan, failedAt.Int64*1000)

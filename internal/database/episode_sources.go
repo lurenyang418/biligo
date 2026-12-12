@@ -1,9 +1,6 @@
 package database
 
-import (
-	"context"
-	"encoding/json"
-)
+import "context"
 
 type BangumiSourceChoice struct {
 	ID                 int32   `json:"id"`
@@ -17,28 +14,30 @@ type BangumiSourceChoice struct {
 
 func (db *DB) BangumiSourceChoices(ctx context.Context) ([]BangumiSourceChoice, error) {
 	choices := []BangumiSourceChoice{}
-	exists, err := db.HasTable(ctx, "video_source")
+	exists, err := db.HasTable(ctx, "source")
 	if err != nil || !exists {
 		return choices, err
 	}
-	rows, err := db.SQL.QueryContext(ctx, `SELECT id,name,path,season_id,media_id,COALESCE(download_all_seasons,0),selected_seasons
-		FROM video_source WHERE type=1 AND enabled=1 ORDER BY created_at DESC,id DESC`)
+	rows, err := db.SQL.QueryContext(ctx, `SELECT id, name, path, meta_json
+		FROM source WHERE kind=? AND enabled=1 ORDER BY created_at DESC, id DESC`, string(BangumiKind))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var choice BangumiSourceChoice
-		var selected []byte
-		if err := rows.Scan(&choice.ID, &choice.Name, &choice.Path, &choice.SeasonID, &choice.MediaID,
-			&choice.DownloadAllSeasons, &selected); err != nil {
+		var metaRaw []byte
+		if err := rows.Scan(&choice.ID, &choice.Name, &choice.Path, &metaRaw); err != nil {
 			return nil, err
 		}
+		meta := decodeSourceMeta(metaRaw)
+		choice.SeasonID = meta.SeasonID
+		choice.MediaID = meta.MediaID
+		if meta.DownloadAllSeasons != nil {
+			choice.DownloadAllSeasons = *meta.DownloadAllSeasons
+		}
 		if !choice.DownloadAllSeasons {
-			var ids []string
-			if json.Unmarshal(selected, &ids) == nil {
-				choice.SelectedCount = len(ids)
-			}
+			choice.SelectedCount = len(meta.SelectedSeasons)
 		}
 		choices = append(choices, choice)
 	}

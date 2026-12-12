@@ -12,34 +12,26 @@ import (
 func (r *sourceRelocation) directoryAssets(ctx context.Context, tx *sql.Tx, kind ScanSourceKind, id int32,
 	paths []sourceMediaPath, shared map[string]bool) (map[string]bool, error) {
 	protected := make(map[string]bool)
-	for _, table := range []string{"favorite", "collection", "submission", "watch_later", "video_source"} {
-		query := "SELECT path FROM " + table
-		var args []any
-		if table == kind.table() {
-			query += " WHERE NOT (id=?" + kind.sourceScope() + ")"
-			args = append(args, id)
-		}
-		rows, err := tx.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var name string
-			if err := rows.Scan(&name); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			if name, ok := mediaRelativePath(r.abs, name); ok {
-				protected[name] = true
-			}
-		}
-		if err := rows.Err(); err != nil {
+	rows, err := tx.QueryContext(ctx, "SELECT path FROM source WHERE id<>?", id)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		if err := rows.Close(); err != nil {
-			return nil, err
+		if name, ok := mediaRelativePath(r.abs, name); ok {
+			protected[name] = true
 		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	for name := range shared {
 		protected[name] = true

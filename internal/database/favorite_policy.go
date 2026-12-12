@@ -123,24 +123,12 @@ func policyJSON(values []string) string {
 
 func (db *DB) ReadSourcePolicy(ctx context.Context, kind ScanSourceKind, id int32) (FavoritePolicy, error) {
 	p := FavoritePolicy{}
-	var black, white, legacy []byte
-	var mode *string
-	err := db.SQL.QueryRowContext(ctx, `SELECT blacklist_keywords,whitelist_keywords,keyword_filters,keyword_filter_mode,
+	var black, white []byte
+	err := db.SQL.QueryRowContext(ctx, `SELECT blacklist_keywords,whitelist_keywords,
 		keyword_case_sensitive,min_duration_seconds,max_duration_seconds,published_after,published_before
-		FROM `+kind.table()+` WHERE id=?`+kind.sourceScope(), id).Scan(&black, &white, &legacy, &mode, &p.CaseSensitive, &p.MinDuration, &p.MaxDuration, &p.PublishedAfter, &p.PublishedBefore)
+		FROM source WHERE id=? AND kind=?`, id, string(kind)).Scan(
+		&black, &white, &p.CaseSensitive, &p.MinDuration, &p.MaxDuration, &p.PublishedAfter, &p.PublishedBefore)
 	if err != nil {
-		return p, err
-	}
-	if black == nil && white == nil {
-		p.CaseSensitive = true
-		values, err := policyList(legacy)
-		if mode != nil && *mode == "whitelist" {
-			p.Whitelist = values
-			p.Blacklist = []string{}
-		} else {
-			p.Blacklist = values
-			p.Whitelist = []string{}
-		}
 		return p, err
 	}
 	p.Blacklist, err = policyList(black)
@@ -158,9 +146,9 @@ func (db *DB) SetSourcePolicy(ctx context.Context, kind ScanSourceKind, id int32
 	return writeSourcePolicy(ctx, db.SQL, kind, id, p)
 }
 func writeSourcePolicy(ctx context.Context, db catalogExecer, kind ScanSourceKind, id int32, p FavoritePolicy) error {
-	result, err := db.ExecContext(ctx, `UPDATE `+kind.table()+` SET blacklist_keywords=?,whitelist_keywords=?,keyword_case_sensitive=?,
-		min_duration_seconds=?,max_duration_seconds=?,published_after=?,published_before=? WHERE id=?`+kind.sourceScope(),
-		policyJSON(p.Blacklist), policyJSON(p.Whitelist), p.CaseSensitive, p.MinDuration, p.MaxDuration, p.PublishedAfter, p.PublishedBefore, id)
+	result, err := db.ExecContext(ctx, `UPDATE source SET blacklist_keywords=?,whitelist_keywords=?,keyword_case_sensitive=?,
+		min_duration_seconds=?,max_duration_seconds=?,published_after=?,published_before=? WHERE id=? AND kind=?`,
+		policyJSON(p.Blacklist), policyJSON(p.Whitelist), p.CaseSensitive, p.MinDuration, p.MaxDuration, p.PublishedAfter, p.PublishedBefore, id, string(kind))
 	if err != nil {
 		return err
 	}

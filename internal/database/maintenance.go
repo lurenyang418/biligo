@@ -104,10 +104,12 @@ func (db *DB) Maintain(ctx context.Context, action string) (MaintenanceResult, e
 	if action == "vacuum" {
 		return db.vacuum(ctx)
 	}
+	if action == "clear_image_cache" {
+		var zero int64
+		return MaintenanceResult{Success: true, Message: "已清理图片代理缓存", RemovedRows: &zero}, nil
+	}
 	var table, statement, label string
 	switch action {
-	case "clear_image_cache":
-		table, statement, label = "image_proxy_cache", "DELETE FROM image_proxy_cache", "图片代理缓存"
 	case "clear_queue_history":
 		table, statement, label = "task_queue", "DELETE FROM task_queue WHERE status IN ('completed','failed')", "任务队列历史"
 	case "clean_orphans":

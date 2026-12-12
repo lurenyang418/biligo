@@ -44,7 +44,6 @@ func (db *DB) InitializeTaskQueue(ctx context.Context) error {
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			task_type TEXT NOT NULL, task_data TEXT NOT NULL,
 			status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','completed','failed','cancelled')),
-			retry_count INTEGER NOT NULL DEFAULT 0,
 			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			public_id TEXT NOT NULL UNIQUE, dedupe_key TEXT NOT NULL,
 			priority INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
@@ -219,10 +218,9 @@ func (db *DB) FinishTask(ctx context.Context, task Task, success, interrupted bo
 		WHEN cancel_requested=1 THEN 'cancelled' WHEN ? THEN 'pending'
 		WHEN ? THEN 'completed' WHEN attempts>=max_attempts THEN 'failed' ELSE 'pending' END,
 		attempts=CASE WHEN ? AND cancel_requested=0 THEN attempts-1 ELSE attempts END,
-		retry_count=retry_count+CASE WHEN NOT (? OR ? OR cancel_requested=1) THEN 1 ELSE 0 END,
 		last_error=?,available_at=?,lease_token=NULL,lease_until=NULL,updated_at=CURRENT_TIMESTAMP
 		WHERE public_id=? AND lease_token=? AND status='processing' AND lease_until>?`,
-		interrupted, success, interrupted, success, interrupted, message, now+delay.Milliseconds(), task.ID, task.Lease, now)
+		interrupted, success, interrupted, message, now+delay.Milliseconds(), task.ID, task.Lease, now)
 	return requireOwned(result, err)
 }
 
@@ -244,7 +242,6 @@ func (db *DB) RecoverExpiredTasks(ctx context.Context, backoff time.Duration) er
 	now := time.Now().UnixMilli()
 	_, err := db.SQL.ExecContext(ctx, `UPDATE task_queue SET status=CASE
 		WHEN cancel_requested=1 THEN 'cancelled' WHEN attempts>=max_attempts THEN 'failed' ELSE 'pending' END,
-		retry_count=retry_count+CASE WHEN cancel_requested=1 THEN 0 ELSE 1 END,
 		available_at=?,lease_token=NULL,lease_until=NULL,last_error='worker lease expired',updated_at=CURRENT_TIMESTAMP
 		WHERE status='processing' AND lease_until <= ?`, now+backoff.Milliseconds(), now)
 	return err

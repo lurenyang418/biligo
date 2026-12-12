@@ -13,18 +13,24 @@ import (
 	"biligo/internal/bilibili"
 )
 
-const mediaMetadataVersion = "media-metadata-v1"
-const chapterCatalogVersion = "chapter-catalog-v1"
-const chapterSeasonVersion = "chapter-season-v1"
-const groupChaptersVersion = "group-chapters-v1"
-const catalogVersion = "catalog-v1"
-const submissionCatalogVersion = "submission-catalog-v1"
-const collectionCatalogVersion = "collection-catalog-v1"
-const watchLaterCatalogVersion = "watch-later-catalog-v1"
-const playStreamCacheVersion = "play-stream-cache-v1"
-const videoSeasonVersion = "video-season-v1"
-const videoEpisodeNumberVersion = "video-episode-number-v1"
-const sourceSidecarsVersion = "source-sidecars-v1"
+// Historical migration version constants kept so db.Open and restore validation
+// recognize databases created by earlier biligo releases.
+const (
+	mediaMetadataVersion      = "media-metadata-v1"
+	chapterCatalogVersion     = "chapter-catalog-v1"
+	chapterSeasonVersion      = "chapter-season-v1"
+	groupChaptersVersion      = "group-chapters-v1"
+	catalogVersion            = "catalog-v1"
+	submissionCatalogVersion  = "submission-catalog-v1"
+	collectionCatalogVersion  = "collection-catalog-v1"
+	watchLaterCatalogVersion  = "watch-later-catalog-v1"
+	playStreamCacheVersion    = "play-stream-cache-v1"
+	videoSeasonVersion        = "video-season-v1"
+	videoEpisodeNumberVersion = "video-episode-number-v1"
+	sourceSidecarsVersion     = "source-sidecars-v1"
+	submissionSeasonsVersion  = "submission-seasons-v1"
+)
+
 const (
 	SyncFavoriteTask   = "sync_favorite"
 	SyncSubmissionTask = "sync_submission"
@@ -49,23 +55,6 @@ func (k ScanSourceKind) Supported() bool {
 	return k == FavoriteKind || k == WatchLaterKind || k == CollectionKind || k == SubmissionKind || k.EpisodeType() != 0
 }
 
-// table is a whitelist for SQL identifiers. Callers use the source kind
-// constants or validate the request with Supported before accessing the DB.
-func (k ScanSourceKind) table() string {
-	switch k {
-	case WatchLaterKind:
-		return "watch_later"
-	case CollectionKind:
-		return "collection"
-	case SubmissionKind:
-		return "submission"
-	case BangumiKind, PugvKind:
-		return "video_source"
-	default:
-		return "favorite"
-	}
-}
-
 func (k ScanSourceKind) EpisodeType() int {
 	switch k {
 	case BangumiKind:
@@ -77,19 +66,8 @@ func (k ScanSourceKind) EpisodeType() int {
 	}
 }
 
-func (k ScanSourceKind) sourceScope() string {
-	if episodeType := k.EpisodeType(); episodeType != 0 {
-		return " AND type=" + strconv.Itoa(episodeType)
-	}
-	return ""
-}
-
-func (k ScanSourceKind) videoKey() string {
-	return k.table() + "_id"
-}
-
 var (
-	ErrCatalogReadOnly  = errors.New("旧数据库以只读模式打开，无法同步视频来源")
+	ErrCatalogReadOnly  = errors.New("数据库以只读模式打开，无法修改视频来源")
 	ErrBangumiExists    = errors.New("该番剧季度来源已存在")
 	ErrPugvExists       = errors.New("该课程已存在")
 	ErrFavoriteExists   = errors.New("该收藏夹已存在")
@@ -98,23 +76,8 @@ var (
 	ErrWatchLaterExists = errors.New("稍后再看来源已存在")
 )
 
-//go:embed migrations/catalog_v1.sql
-var catalogSchema string
-
-//go:embed migrations/watch_later_catalog_v1.sql
-var watchLaterCatalogSchema string
-
-//go:embed migrations/collection_catalog_v1.sql
-var collectionCatalogSchema string
-
-//go:embed migrations/submission_catalog_v1.sql
-var submissionCatalogSchema string
-
-//go:embed migrations/media_metadata_v1.sql
-var mediaMetadataSchema string
-
-//go:embed migrations/play_stream_cache_v1.sql
-var playStreamCacheSchema string
+//go:embed migrations/schema_v2.sql
+var schemaV2SQL string
 
 //go:embed migrations/scan_notification_v1.sql
 var scanNotificationSchema string
@@ -123,61 +86,43 @@ func (db *DB) InitializeCatalog(ctx context.Context) error {
 	if db.ReadOnly {
 		return nil
 	}
+	// Check whether this database is already on schema-v2, needs v1->v2 migration,
+	// or is a fresh database.
+	var hasV2 bool
+	if err := db.SQL.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM biligo_schema_migrations WHERE version=?)`, schemaV2Version).Scan(&hasV2); err != nil {
+		return err
+	}
+	if !hasV2 {
+		hasV1, err := db.HasTable(ctx, "favorite")
+		if err != nil {
+			return err
+		}
+		if hasV1 {
+			if err := db.migrateV1ToV2(ctx); err != nil {
+				return err
+			}
+		} else {
+			tx, err := db.SQL.BeginTx(ctx, nil)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			if err := applyCatalogMigration(ctx, tx, schemaV2Version, schemaV2SQL); err != nil {
+				return err
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+		}
+	}
+
 	tx, err := db.SQL.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := applyCatalogMigration(ctx, tx, catalogVersion, catalogSchema); err != nil {
-		return err
-	}
-	if err := applyCatalogMigration(ctx, tx, playStreamCacheVersion, playStreamCacheSchema); err != nil {
-		return err
-	}
-	seasonColumn, err := videoSeasonColumn(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if seasonColumn == "NULL" {
-		if err := applyCatalogMigration(ctx, tx, videoSeasonVersion, "ALTER TABLE video ADD COLUMN season_id TEXT"); err != nil {
-			return err
-		}
-	}
-	hasEpisodeNumber, err := videoColumnExists(ctx, tx, "episode_number")
-	if err != nil {
-		return err
-	}
-	if !hasEpisodeNumber {
-		if err := applyCatalogMigration(ctx, tx, videoEpisodeNumberVersion, "ALTER TABLE video ADD COLUMN episode_number INTEGER"); err != nil {
-			return err
-		}
-	}
-
 	if err := applyCatalogMigration(ctx, tx, scanNotificationVersion, scanNotificationSchema); err != nil {
 		return err
-	}
-	if err := applyCatalogMigration(ctx, tx, scanStrategyVersion, scanStrategySchema); err != nil {
-		return err
-	}
-	if err := applyCatalogMigration(ctx, tx, submissionSeasonsVersion, submissionSeasonsSchema); err != nil {
-		return err
-	}
-	if err := ensureSourceSidecarColumns(ctx, tx); err != nil {
-		return err
-	}
-	if !db.LegacyCatalog {
-		if err := applyCatalogMigration(ctx, tx, mediaMetadataVersion, mediaMetadataSchema); err != nil {
-			return err
-		}
-		if err := applyCatalogMigration(ctx, tx, submissionCatalogVersion, submissionCatalogSchema); err != nil {
-			return err
-		}
-		if err := applyCatalogMigration(ctx, tx, collectionCatalogVersion, collectionCatalogSchema); err != nil {
-			return err
-		}
-		if err := applyCatalogMigration(ctx, tx, watchLaterCatalogVersion, watchLaterCatalogSchema); err != nil {
-			return err
-		}
 	}
 	if err := repairCompletedVideoStatus(ctx, tx); err != nil {
 		return err
@@ -211,31 +156,6 @@ func tableColumnExists(ctx context.Context, tx *sql.Tx, table, column string) (b
 	var exists bool
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pragma_table_info('"+table+"') WHERE name=?)", column).Scan(&exists)
 	return exists, err
-}
-
-func ensureSourceSidecarColumns(ctx context.Context, tx *sql.Tx) error {
-	result, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO biligo_schema_migrations(version) VALUES (?)", sourceSidecarsVersion)
-	if err != nil {
-		return err
-	}
-	created, err := result.RowsAffected()
-	if err != nil || created == 0 {
-		return err
-	}
-	for _, table := range []string{"favorite", "collection", "submission", "watch_later", "video_source"} {
-		for _, column := range []string{"download_cover", "download_nfo"} {
-			exists, err := tableColumnExists(ctx, tx, table, column)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				if _, err := tx.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+column+" BOOLEAN NOT NULL DEFAULT 1"); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
 }
 
 type FavoriteOptions struct {
@@ -294,7 +214,7 @@ func (db *DB) CreateFavorite(ctx context.Context, fid int64, name, path string, 
 }
 
 func (db *DB) CreateWatchLater(ctx context.Context, path string, options FavoriteOptions) (int32, error) {
-	return db.createScanSource(ctx, WatchLaterKind, 0, "", path, options, CollectionOptions{}, SubmissionOptions{}, EpisodeSourceOptions{})
+	return db.createScanSource(ctx, WatchLaterKind, 0, "稍后再看", path, options, CollectionOptions{}, SubmissionOptions{}, EpisodeSourceOptions{})
 }
 
 func (db *DB) createScanSource(ctx context.Context, kind ScanSourceKind, fid int64, name, path string, options FavoriteOptions, collection CollectionOptions, submission SubmissionOptions, episode EpisodeSourceOptions) (int32, error) {
@@ -306,81 +226,82 @@ func (db *DB) createScanSource(ctx context.Context, kind ScanSourceKind, fid int
 		return 0, err
 	}
 	defer tx.Rollback()
-	var keywords any
-	if len(options.Keywords) != 0 {
-		raw, _ := json.Marshal(options.Keywords)
-		keywords = string(raw)
-	}
+
 	var filter any
 	if len(options.Filter) != 0 && string(options.Filter) != "null" {
 		filter = string(options.Filter)
 	}
-	language := options.SubtitleLanguage
+	language := strings.TrimSpace(options.SubtitleLanguage)
 	if language == "" {
 		language = "zh-CN"
 	}
-	prefix, values, suffix := "f_id,name,", "VALUES(?,?,", ") ON CONFLICT(f_id) DO NOTHING"
-	args := []any{fid, name}
+
+	var meta sourceMeta
 	duplicate := ErrFavoriteExists
-	var suffixArgs []any
 	switch kind {
+	case FavoriteKind:
+		f := fid
+		meta.FID = &f
+		duplicate = ErrFavoriteExists
 	case WatchLaterKind:
-		prefix, values, suffix = "", "SELECT ", " WHERE NOT EXISTS(SELECT 1 FROM watch_later)"
-		args = nil
+		if name == "" {
+			name = "稍后再看"
+		}
 		duplicate = ErrWatchLaterExists
 	case CollectionKind:
-		prefix, values = "s_id,m_id,type,name,cover,aggregate_enabled,episode_order_strategy,", "SELECT ?,?,?,?,?,0,1,"
-		suffix = " WHERE NOT EXISTS(SELECT 1 FROM collection WHERE s_id=? AND m_id=? AND type=?)"
-		args = []any{collection.Ref.SID, collection.Ref.MID, collection.Ref.Type, name, collection.Cover}
-		suffixArgs = []any{collection.Ref.SID, collection.Ref.MID, collection.Ref.Type}
+		s, m, ct := collection.Ref.SID, collection.Ref.MID, int32(collection.Ref.Type)
+		meta.SID, meta.MID, meta.CollectionType, meta.Cover = &s, &m, &ct, collection.Cover
 		duplicate = ErrCollectionExists
 	case SubmissionKind:
-		var selected any
-		if submission.Selected != nil {
-			raw, _ := json.Marshal(submission.Selected)
-			selected = string(raw)
-		}
-		prefix, values = "upper_id,upper_name,selected_videos,use_dynamic_api,", "SELECT ?,?,?,?,"
-		suffix = " WHERE NOT EXISTS(SELECT 1 FROM submission WHERE upper_id=?)"
-		args = []any{submission.UID, name, selected, submission.UseDynamic}
-		suffixArgs = []any{submission.UID}
+		u, d := submission.UID, submission.UseDynamic
+		meta.UpperID, meta.UseDynamicAPI, meta.SelectedVideos = &u, &d, submission.Selected
 		duplicate = ErrSubmissionExists
 	case BangumiKind:
-		prefix, values = "name,type,season_id,media_id,download_all_seasons,selected_seasons,", "SELECT ?,1,?,?,?,?,"
-		suffix = " WHERE NOT EXISTS(SELECT 1 FROM video_source WHERE type=1 AND season_id=?)"
-		args = []any{name, episode.SeasonID, episode.MediaID, episode.All, encodedSeasons(episode.Selected)}
-		suffixArgs = []any{episode.SeasonID}
+		s, all := episode.SeasonID, episode.All
+		meta.SeasonID, meta.MediaID, meta.DownloadAllSeasons, meta.SelectedSeasons = &s, episode.MediaID, &all, episode.Selected
 		duplicate = ErrBangumiExists
 	case PugvKind:
-		prefix, values = "name,type,season_id,ep_id,", "SELECT ?,2,?,?,"
-		suffix = " WHERE NOT EXISTS(SELECT 1 FROM video_source WHERE type=2 AND season_id=?)"
-		args = []any{name, episode.SeasonID, episode.EpisodeID}
-		suffixArgs = []any{episode.SeasonID}
+		s := episode.SeasonID
+		meta.SeasonID, meta.EpisodeID = &s, episode.EpisodeID
 		duplicate = ErrPugvExists
 	}
-	created := timeField(time.Now().Unix())
-	if db.LegacyCatalog {
-		created = legacyTimestamp(time.Now().Unix())
+
+	// Fold legacy Keywords/KeywordMode into Blacklist/Whitelist if caller passed them.
+	policy := options.FavoritePolicy
+	if policy.Blacklist == nil && policy.Whitelist == nil && len(options.Keywords) != 0 {
+		policy.CaseSensitive = true
+		if options.KeywordMode != nil && *options.KeywordMode == "whitelist" {
+			policy.Whitelist = options.Keywords
+			policy.Blacklist = []string{}
+		} else {
+			policy.Blacklist = options.Keywords
+			policy.Whitelist = []string{}
+		}
 	}
-	args = append(args, path, created, filter, keywords, options.KeywordMode,
-		options.AudioOnly, options.AudioOnlyM4AOnly, options.FlatFolder, options.Charge,
-		options.Cover, options.NFO, options.Danmaku,
-		options.Subtitle, options.AISubtitle, language)
-	args = append(args, suffixArgs...)
+
+	created := timeField(time.Now().Unix())
+	extKey := sourceExternalKey(kind, meta)
 	var id int32
-	err = tx.QueryRowContext(ctx, `INSERT INTO `+kind.table()+`(`+prefix+`path,created_at,latest_row_at,scan_deleted_videos,enabled,filter_option,keyword_filters,keyword_filter_mode,
-        audio_only,audio_only_m4a_only,flat_folder,download_charge_videos,download_cover,download_nfo,download_danmaku,
-        download_subtitle,download_ai_subtitle,ai_subtitle_language)
-        `+values+`?,?,'',0,1,?,?,?,?,?,?,COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),?`+suffix+" RETURNING id",
-		args...).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO source(
+		kind, external_key, name, path, created_at, latest_row_at, scan_deleted_videos, enabled,
+		filter_option, audio_only, audio_only_m4a_only, flat_folder,
+		download_charge_videos, download_cover, download_nfo, download_danmaku,
+		download_subtitle, download_ai_subtitle, ai_subtitle_language, meta_json
+	) VALUES(?,?,?,?,?,'',0,1,?,?,?,?,COALESCE(?,0),COALESCE(?,1),COALESCE(?,1),COALESCE(?,0),COALESCE(?,0),COALESCE(?,0),?,?)
+	ON CONFLICT(kind, external_key) DO NOTHING RETURNING id`,
+		string(kind), extKey, name, path, created, filter,
+		options.AudioOnly, options.AudioOnlyM4AOnly, options.FlatFolder,
+		options.Charge, options.Cover, options.NFO, options.Danmaku,
+		options.Subtitle, options.AISubtitle, language, encodeSourceMeta(meta),
+	).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, duplicate
 	}
 	if err != nil {
 		return 0, err
 	}
-	if options.Blacklist != nil || options.Whitelist != nil || options.MinDuration != nil || options.MaxDuration != nil || options.PublishedAfter != nil || options.PublishedBefore != nil {
-		if err := writeSourcePolicy(ctx, tx, kind, id, options.FavoritePolicy); err != nil {
+	if policy.Blacklist != nil || policy.Whitelist != nil || policy.MinDuration != nil || policy.MaxDuration != nil || policy.PublishedAfter != nil || policy.PublishedBefore != nil {
+		if err := writeSourcePolicy(ctx, tx, kind, id, policy); err != nil {
 			return 0, err
 		}
 	}
@@ -415,45 +336,51 @@ func scanSourceSpec(kind ScanSourceKind, id int32) TaskSpec {
 
 func (db *DB) ScanSource(ctx context.Context, kind ScanSourceKind, id int32) (ScanSource, error) {
 	var source ScanSource
-	if kind == SubmissionKind {
-		var raw []byte
-		var created string
-		err := db.SQL.QueryRowContext(ctx, "SELECT id,enabled,upper_id,selected_videos,created_at,use_dynamic_api FROM submission WHERE id=?", id).
-			Scan(&source.ID, &source.Enabled, &source.Submission.UID, &raw, &created, &source.Submission.UseDynamic)
-		if err != nil {
-			return source, err
-		}
-		if len(raw) != 0 {
-			var selected []string
-			if err := json.Unmarshal(raw, &selected); err != nil {
-				return source, err
-			}
-			if selected != nil {
-				source.Submission.Selected = make(map[string]bool, len(selected))
-				for _, bvid := range selected {
-					source.Submission.Selected[bvid] = true
-				}
-				source.Submission.CreatedAt = catalogTimestamp(created, db.LegacyCatalog)
-			}
-		}
-		return source, nil
+	var created string
+	var metaRaw []byte
+	err := db.SQL.QueryRowContext(ctx, `SELECT id, enabled, created_at, meta_json FROM source WHERE id=? AND kind=?`, id, string(kind)).
+		Scan(&source.ID, &source.Enabled, &created, &metaRaw)
+	if err != nil {
+		return source, err
 	}
-	columns := "f_id,0,0,0"
+	meta := decodeSourceMeta(metaRaw)
 	switch kind {
-	case WatchLaterKind:
-		columns = "0,0,0,0"
+	case FavoriteKind:
+		if meta.FID != nil {
+			source.FID = *meta.FID
+		}
 	case CollectionKind:
-		columns = "0,m_id,s_id,type"
+		if meta.MID != nil {
+			source.Collection.MID = *meta.MID
+		}
+		if meta.SID != nil {
+			source.Collection.SID = *meta.SID
+		}
+		if meta.CollectionType != nil {
+			source.Collection.Type = bilibili.CollectionType(*meta.CollectionType)
+		}
+	case SubmissionKind:
+		if meta.UpperID != nil {
+			source.Submission.UID = *meta.UpperID
+		}
+		if meta.UseDynamicAPI != nil {
+			source.Submission.UseDynamic = *meta.UseDynamicAPI
+		}
+		if meta.SelectedVideos != nil {
+			source.Submission.Selected = make(map[string]bool, len(meta.SelectedVideos))
+			for _, bvid := range meta.SelectedVideos {
+				source.Submission.Selected[bvid] = true
+			}
+			source.Submission.CreatedAt = catalogTimestamp(created)
+		}
 	}
-	err := db.SQL.QueryRowContext(ctx, "SELECT id,enabled,"+columns+" FROM "+kind.table()+" WHERE id=?", id).
-		Scan(&source.ID, &source.Enabled, &source.FID, &source.Collection.MID, &source.Collection.SID, &source.Collection.Type)
-	return source, err
+	return source, nil
 }
 
 func (db *DB) SyncedSourceVideos(ctx context.Context, kind ScanSourceKind, id int32) (map[string]int64, error) {
-	rows, err := db.SQL.QueryContext(ctx, `SELECT bvid,CASE WHEN typeof(favtime)='integer' THEN favtime ELSE COALESCE(CAST(strftime('%s',favtime,'-8 hours') AS INTEGER),0) END FROM video
-		WHERE `+kind.videoKey()+`=? AND EXISTS(SELECT 1 FROM page WHERE page.video_id=video.id)
-		AND (video.deleted=0 OR NOT `+sourceRestoresDeleted(kind)+`)`, id, id)
+	rows, err := db.SQL.QueryContext(ctx, `SELECT bvid, favtime FROM video
+		WHERE source_id=? AND EXISTS(SELECT 1 FROM page WHERE page.video_id=video.id)
+		AND (video.deleted=0 OR NOT `+sourceRestoresDeleted()+`)`, id, id, string(kind))
 	if err != nil {
 		return nil, err
 	}
@@ -477,39 +404,18 @@ func timeField(value int64) string {
 	return time.Unix(value, 0).UTC().Format(time.DateTime)
 }
 
-// Native databases store naive timestamps in UTC; hei uses Beijing time.
-func catalogTimestamp(value string, legacy bool) int64 {
+func catalogTimestamp(value string) int64 {
 	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
 		return parsed.Unix()
 	}
 	if parsed, err := time.Parse(time.DateTime+" -07:00", value); err == nil {
 		return parsed.Unix()
 	}
-	zone := time.UTC
-	if legacy {
-		zone = time.FixedZone("UTC+8", 8*60*60)
-	}
-	if parsed, err := time.ParseInLocation(time.DateTime, value, zone); err == nil {
+	if parsed, err := time.ParseInLocation(time.DateTime, value, time.UTC); err == nil {
 		return parsed.Unix()
 	}
 	return 0
 }
-
-func legacyTimestamp(value int64) string {
-	if value <= 0 {
-		return "1970-01-01 00:00:00"
-	}
-	return time.Unix(value, 0).In(time.FixedZone("UTC+8", 8*60*60)).Format(time.DateTime)
-}
-
-const heiVideoIdentity = `ifnull(collection_id,-1), ifnull(favorite_id,-1), ifnull(watch_later_id,-1),
-	ifnull(submission_id,-1), ifnull(source_id,-1), bvid, ifnull(ep_id,'')`
-
-const heiUpsertVideo = `INSERT INTO video(bvid,name,upper_name,upper_id,upper_face,category,intro,path,cover,ctime,pubtime,
-	favtime,favorite_id,is_charge_video,valid,download_status)
-	VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0)
-	ON CONFLICT(` + heiVideoIdentity + `) DO UPDATE SET name=excluded.name,upper_name=excluded.upper_name,cover=excluded.cover,
-	intro=excluded.intro,pubtime=excluded.pubtime,favtime=excluded.favtime,is_charge_video=excluded.is_charge_video RETURNING id`
 
 func (db *DB) SaveSourceVideo(ctx context.Context, job Task, kind ScanSourceKind, source ScanSource, item bilibili.FavoriteVideo, video bilibili.Video, pages []bilibili.Page) error {
 	if db.ReadOnly {
@@ -525,24 +431,16 @@ func (db *DB) SaveSourceVideo(ctx context.Context, job Task, kind ScanSourceKind
 	}
 	var videoID int64
 	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM video WHERE "+kind.videoKey()+"=? AND bvid=?)", source.ID, video.BVID).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM video WHERE source_id=? AND bvid=? AND ep_id='')", source.ID, video.BVID).Scan(&exists); err != nil {
 		return err
 	}
 
-	var row *sql.Row
-	if db.LegacyCatalog {
-		query := strings.Replace(heiUpsertVideo, "favtime,favorite_id,", "favtime,"+kind.videoKey()+",", 1)
-		row = tx.QueryRowContext(ctx, query,
-			video.BVID, video.Title, video.Owner.Name, video.Owner.ID, video.Owner.Face, video.Category, video.Description, "", video.Cover,
-			legacyTimestamp(video.CreatedAt), legacyTimestamp(video.PublishedAt), legacyTimestamp(item.FavoritedAt), source.ID, video.Charge)
-	} else {
-		row = tx.QueryRowContext(ctx, `INSERT INTO video(bvid,name,upper_name,path,cover,intro,pubtime,favtime,`+kind.videoKey()+`,is_charge_video)
-			VALUES(?,?,?,?,?,?,?,?,?,?)
-			ON CONFLICT(`+kind.videoKey()+`,bvid) DO UPDATE SET name=excluded.name,upper_name=excluded.upper_name,cover=excluded.cover,
-				intro=excluded.intro,pubtime=excluded.pubtime,favtime=excluded.favtime,is_charge_video=excluded.is_charge_video RETURNING id`,
-			video.BVID, video.Title, video.Owner.Name, "", video.Cover, video.Description, timeField(video.PublishedAt), item.FavoritedAt, source.ID, video.Charge)
-	}
-	if err := row.Scan(&videoID); err != nil {
+	err = tx.QueryRowContext(ctx, `INSERT INTO video(source_id,bvid,ep_id,name,upper_name,path,cover,intro,pubtime,favtime,is_charge_video)
+		VALUES(?,?,'',?,?,?,?,?,?,?,?)
+		ON CONFLICT(source_id,bvid,ep_id) DO UPDATE SET name=excluded.name,upper_name=excluded.upper_name,cover=excluded.cover,
+			intro=excluded.intro,pubtime=excluded.pubtime,favtime=excluded.favtime,is_charge_video=excluded.is_charge_video RETURNING id`,
+		source.ID, video.BVID, video.Title, video.Owner.Name, "", video.Cover, video.Description, timeField(video.PublishedAt), item.FavoritedAt, video.Charge).Scan(&videoID)
+	if err != nil {
 		return err
 	}
 	if kind == SubmissionKind {
@@ -571,19 +469,13 @@ func (db *DB) SaveSourceVideo(ctx context.Context, job Task, kind ScanSourceKind
 		}
 	}
 	for _, page := range pages {
-		columns, values := "video_id,pid,cid,name,height,image,duration", "?,?,?,?,?,?,?"
-		args := []any{videoID, page.Index, page.CID, page.Name, page.Dimension.Height, page.Image, page.Duration}
-		if db.LegacyCatalog {
-			columns += ",width,download_status"
-			values += ",?,0"
-			args = append(args, page.Dimension.Width)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO page(`+columns+`) VALUES(`+values+`)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO page(video_id,pid,cid,name,height,image,duration) VALUES(?,?,?,?,?,?,?)
 			ON CONFLICT(video_id,pid) DO UPDATE SET name=excluded.name,
 			cid=CASE WHEN page.path IS NOT NULL THEN page.cid ELSE excluded.cid END,
 			height=CASE WHEN page.path IS NOT NULL THEN page.height ELSE excluded.height END,
-            duration=CASE WHEN page.path IS NOT NULL THEN page.duration ELSE excluded.duration END,
-			image=CASE WHEN page.path IS NOT NULL THEN page.image ELSE excluded.image END`, args...); err != nil {
+			duration=CASE WHEN page.path IS NOT NULL THEN page.duration ELSE excluded.duration END,
+			image=CASE WHEN page.path IS NOT NULL THEN page.image ELSE excluded.image END`,
+			videoID, page.Index, page.CID, page.Name, page.Dimension.Height, page.Image, page.Duration); err != nil {
 			return err
 		}
 	}
@@ -601,15 +493,11 @@ func (db *DB) FinishSourceScan(ctx context.Context, job Task, kind ScanSourceKin
 	}
 	if latest > 0 {
 		date := timeField(latest)
-		if db.LegacyCatalog {
-			date = legacyTimestamp(latest)
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE "+kind.table()+" SET latest_row_at=max(latest_row_at,?) WHERE id=?"+kind.sourceScope(), date, id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE source SET latest_row_at=max(latest_row_at,?) WHERE id=? AND kind=?", date, id, string(kind)); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE "+kind.table()+" SET scan_deleted_videos_once=0 WHERE id=?"+
-		kind.sourceScope()+" AND enabled=1 AND scan_deleted_videos_once=1 AND NOT ("+pauseSQL+")", id); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE source SET scan_deleted_videos_once=0 WHERE id=? AND kind=? AND enabled=1 AND scan_deleted_videos_once=1 AND NOT ("+pauseSQL+")", id, string(kind)); err != nil {
 		return err
 	}
 	if kind == SubmissionKind {

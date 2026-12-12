@@ -64,12 +64,12 @@ func testDownloadThroughWorkerToLocalPlayback(t *testing.T, kind database.ScanSo
 		if kind == database.PugvKind {
 			bvid = "av3"
 		}
-		if _, err := db.SQL.Exec(`INSERT INTO video_source(id,name,path,type,enabled,download_subtitle,download_danmaku)
-			VALUES(1,'fixture',?,?,1,1,1)`, string(kind), episodeType); err != nil {
+		if _, err := db.SQL.Exec(`INSERT INTO source(id,kind,external_key,name,path,enabled,download_subtitle,download_danmaku,meta_json)
+			VALUES(1,?,'1','fixture',?,1,1,1,'{"season_id":"1"}')`, string(kind), string(kind)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.SQL.Exec(`INSERT INTO video(id,bvid,name,source_id,source_type,ep_id,category)
-			VALUES(1,?,'fixture episode',1,?,'88',1)`, bvid, episodeType); err != nil {
+		if _, err := db.SQL.Exec(`INSERT INTO video(id,bvid,name,source_id,ep_id,category)
+			VALUES(1,?,'fixture episode',1,'88',1)`, bvid); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.SQL.Exec(`INSERT INTO page(id,video_id,pid,cid,name) VALUES(1,1,1,44,'first episode')`); err != nil {
@@ -80,8 +80,8 @@ func testDownloadThroughWorkerToLocalPlayback(t *testing.T, kind database.ScanSo
 			t.Fatal(err)
 		}
 	} else {
-		if _, err := db.SQL.Exec(`INSERT INTO favorite(id,f_id,name,path,enabled,download_subtitle,download_danmaku) VALUES(1,42,'fixture','favorites',1,1,1);
-		INSERT INTO video(id,bvid,name,favorite_id) VALUES(1,'BV1abcdefgh2','fixture video',1);
+		if _, err := db.SQL.Exec(`INSERT INTO source(id,kind,external_key,name,path,enabled,download_subtitle,download_danmaku,meta_json) VALUES(1,'favorite','42','fixture','favorites',1,1,1,'{"f_id":42}');
+		INSERT INTO video(id,bvid,name,source_id) VALUES(1,'BV1abcdefgh2','fixture video',1);
 		INSERT INTO page(id,video_id,pid,cid,name) VALUES(1,1,1,44,'part one');`); err != nil {
 			t.Fatal(err)
 		}
@@ -346,9 +346,9 @@ func TestSubtitleRetryKeepsExistingMedia(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SQL.Exec(`INSERT INTO favorite(id,f_id,name,path,enabled,download_subtitle,download_ai_subtitle,ai_subtitle_language)
-		VALUES(1,42,'fixture','favorites',1,1,1,'zh-CN+en');
-		INSERT INTO video(id,bvid,name,favorite_id) VALUES(1,'BV1abcdefgh2','fixture video',1);
+	if _, err := db.SQL.Exec(`INSERT INTO source(id,kind,external_key,name,path,enabled,download_subtitle,download_ai_subtitle,ai_subtitle_language,meta_json)
+		VALUES(1,'favorite','42','fixture','favorites',1,1,1,'zh-CN+en','{"f_id":42}');
+		INSERT INTO video(id,bvid,name,source_id) VALUES(1,'BV1abcdefgh2','fixture video',1);
 		INSERT INTO page(id,video_id,pid,cid,name,path,download_status) VALUES(1,1,1,44,'part one','media.mp4',56);`); err != nil {
 		t.Fatal(err)
 	}
@@ -443,8 +443,8 @@ func TestInterruptedDownloadReusesTaskAndPublishedFile(t *testing.T) {
 	if err := db.InitializeCatalog(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SQL.Exec(`INSERT INTO favorite(id,f_id,name,path,enabled) VALUES(1,42,'fixture','favorites',1);
-		INSERT INTO video(id,bvid,name,favorite_id) VALUES(1,'BV1abcdefgh2','fixture',1);
+	if _, err := db.SQL.Exec(`INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES(1,'favorite','42','fixture','favorites',1,'{"f_id":42}');
+		INSERT INTO video(id,bvid,name,source_id) VALUES(1,'BV1abcdefgh2','fixture',1);
 		INSERT INTO page(id,video_id,pid,cid,name) VALUES(1,1,1,44,'part one');`); err != nil {
 		t.Fatal(err)
 	}

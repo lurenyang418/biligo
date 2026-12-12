@@ -150,7 +150,7 @@ func TestScheduleDueFavoriteWorkAcrossConnections(t *testing.T) {
 	if err := a.InitializeCatalog(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.SQL.Exec("INSERT INTO favorite(f_id,name,path,enabled) VALUES(42,'fixture','fav',1)"); err != nil {
+	if _, err := a.SQL.Exec(`INSERT INTO source(kind,external_key,name,path,enabled,meta_json) VALUES('favorite','42','fixture','fav',1,'{"f_id":42}')`); err != nil {
 		t.Fatal(err)
 	}
 	b, err := Open(ctx, path)

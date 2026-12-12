@@ -4,17 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strconv"
 
 	"biligo/internal/bilibili"
 )
-
-const submissionSeasonsVersion = "submission-seasons-v1"
-const submissionSeasonsSchema = `CREATE TABLE biligo_submission_seasons (
-	submission_id INTEGER NOT NULL, season_key TEXT NOT NULL, season_number INTEGER,
-	title TEXT NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '',
-	PRIMARY KEY(submission_id, season_key), UNIQUE(submission_id, season_number)
-)`
 
 func recordSubmissionMembership(ctx context.Context, tx *sql.Tx, source ScanSource, videoID int64, item bilibili.FavoriteVideo, video bilibili.Video) error {
 	membership := video.SubmissionMembership(source.Submission.UID, item.SeasonID)
@@ -34,7 +26,7 @@ func recordSubmissionMembership(ctx context.Context, tx *sql.Tx, source ScanSour
 }
 
 func (db *DB) SubmissionMembershipKeys(ctx context.Context, id int32) (map[string]*string, error) {
-	rows, err := db.SQL.QueryContext(ctx, "SELECT bvid,season_id FROM video WHERE submission_id=?", id)
+	rows, err := db.SQL.QueryContext(ctx, "SELECT bvid,season_id FROM video WHERE source_id=?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +57,7 @@ func (db *DB) PrepareSubmissionSeasons(ctx context.Context, job Task, id int32) 
 	rows, err := tx.QueryContext(ctx, `WITH candidates AS (
 		SELECT COALESCE(NULLIF(trim(v.season_id),''),'video:'||v.bvid) AS season_key,
 			NULLIF(CAST(v.pubtime AS TEXT),'') AS published
-		FROM video v WHERE v.submission_id=? AND v.deleted=0 AND v.valid=1 AND
+		FROM video v WHERE v.source_id=? AND v.deleted=0 AND v.valid=1 AND
 			(NULLIF(trim(v.season_id),'') IS NOT NULL OR (SELECT count(*) FROM page WHERE video_id=v.id)>1)
 	)
 	SELECT c.season_key FROM candidates c LEFT JOIN biligo_submission_seasons s
@@ -86,30 +78,6 @@ func (db *DB) PrepareSubmissionSeasons(ctx context.Context, job Task, id int32) 
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
-	}
-	var legacyMapping bool
-	if db.LegacyCatalog && len(keys) > 0 {
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='collection_season_mapping' AND type='table')").Scan(&legacyMapping); err != nil {
-			return err
-		}
-	}
-	// Reserve all recoverable legacy numbers before filling gaps for new seasons.
-	if legacyMapping {
-		for _, key := range keys {
-			numeric, err := strconv.ParseInt(key, 10, 32)
-			if err != nil || numeric <= 0 {
-				continue
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO biligo_submission_seasons(submission_id,season_key,season_number)
-				SELECT ?,?,m.season_id FROM collection_season_mapping m JOIN submission s ON s.id=? AND s.upper_id=m.up_mid
-				WHERE m.collection_id=? AND m.season_id>0 AND NOT EXISTS (SELECT 1 FROM biligo_submission_seasons
-					WHERE submission_id=? AND season_number=m.season_id)
-				ORDER BY m.id LIMIT 1 ON CONFLICT(submission_id,season_key) DO UPDATE SET season_number=excluded.season_number`,
-				id, key, id, numeric, id)
-			if err != nil {
-				return err
-			}
-		}
 	}
 	for _, key := range keys {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO biligo_submission_seasons(submission_id,season_key,season_number)

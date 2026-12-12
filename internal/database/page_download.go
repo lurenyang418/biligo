@@ -51,30 +51,34 @@ func (db *DB) DownloadPage(ctx context.Context, id int32) (DownloadPage, error) 
 func readDownloadPage(ctx context.Context, reader taskQueryer, id int32) (DownloadPage, error) {
 	var page DownloadPage
 	var filter, globalFilter []byte
-	err := reader.QueryRowContext(ctx, `SELECT p.id,p.pid,p.cid,v.id,v.bvid,v.name,CASE WHEN e.id IS NOT NULL THEN COALESCE(v.ep_id,'') ELSE '' END,COALESCE(e.type,0),COALESCE(e.path,c.path,f.path,s.path,w.path),p.path,p.download_status,
-        COALESCE(e.audio_only,c.audio_only,f.audio_only,s.audio_only,w.audio_only),
-        COALESCE(e.audio_only_m4a_only,c.audio_only_m4a_only,f.audio_only_m4a_only,s.audio_only_m4a_only,w.audio_only_m4a_only),COALESCE(e.flat_folder,c.flat_folder,f.flat_folder,s.flat_folder,w.flat_folder),COALESCE(e.enabled,c.enabled,f.enabled,s.enabled,w.enabled),
-        v.is_charge_video,COALESCE(e.download_charge_videos,c.download_charge_videos,f.download_charge_videos,s.download_charge_videos,w.download_charge_videos),
-        CASE WHEN e.id IS NOT NULL THEN e.filter_option WHEN c.id IS NOT NULL THEN c.filter_option WHEN f.id IS NOT NULL THEN f.filter_option WHEN s.id IS NOT NULL THEN s.filter_option ELSE w.filter_option END,
-        (SELECT value_json FROM config_items WHERE key_name='filter_option'),
-        COALESCE(e.download_cover,c.download_cover,f.download_cover,s.download_cover,w.download_cover,1),
-        COALESCE(e.download_nfo,c.download_nfo,f.download_nfo,s.download_nfo,w.download_nfo,1),
-        COALESCE(e.download_danmaku,c.download_danmaku,f.download_danmaku,s.download_danmaku,w.download_danmaku),
-        COALESCE(e.download_subtitle,c.download_subtitle,f.download_subtitle,s.download_subtitle,w.download_subtitle),
-        COALESCE(e.download_ai_subtitle,c.download_ai_subtitle,f.download_ai_subtitle,s.download_ai_subtitle,w.download_ai_subtitle),
-        COALESCE(e.ai_subtitle_language,c.ai_subtitle_language,f.ai_subtitle_language,s.ai_subtitle_language,w.ai_subtitle_language),
-        COALESCE(c.id,0),
-		CASE WHEN e.id IS NULL AND c.id IS NULL AND f.id IS NULL THEN COALESCE(s.id,0) ELSE 0 END
-        FROM page p JOIN video v ON v.id=p.video_id
-        LEFT JOIN video_source e ON e.id=v.source_id AND e.type=v.source_type AND e.type IN (1,2) AND v.ep_id IS NOT NULL AND v.ep_id<>''
-        LEFT JOIN collection c ON c.id=v.collection_id
-        LEFT JOIN favorite f ON f.id=v.favorite_id
-        LEFT JOIN submission s ON s.id=v.submission_id
-        LEFT JOIN watch_later w ON w.id=v.watch_later_id
-        WHERE p.id=? AND v.deleted=0 AND v.valid=1 AND (e.id IS NOT NULL OR c.id IS NOT NULL OR f.id IS NOT NULL OR s.id IS NOT NULL OR w.id IS NOT NULL)`, id).Scan(&page.ID, &page.PID, &page.CID, &page.VideoID, &page.BVID,
-		&page.Title, &page.EpisodeID, &page.EpisodeType, &page.Folder, &page.Path, &page.Status, &page.AudioOnly, &page.M4AOnly, &page.Flat, &page.Enabled, &page.Charge, &page.ChargeAllowed, &filter, &globalFilter, &page.DownloadCover, &page.DownloadNFO, &page.DownloadDanmaku, &page.DownloadSubtitle, &page.DownloadAISubtitle, &page.AISubtitleLanguage, &page.CollectionID, &page.SubmissionID)
+	var kindRaw string
+	var sourceID int32
+	err := reader.QueryRowContext(ctx, `SELECT p.id, p.pid, p.cid, v.id, v.bvid, v.name,
+		CASE WHEN s.kind IN ('bangumi','pugv') THEN v.ep_id ELSE '' END,
+		s.kind, s.id, s.path, p.path, p.download_status,
+		s.audio_only, s.audio_only_m4a_only, s.flat_folder, s.enabled,
+		v.is_charge_video, s.download_charge_videos, s.filter_option,
+		(SELECT value_json FROM config_items WHERE key_name='filter_option'),
+		s.download_cover, s.download_nfo, s.download_danmaku, s.download_subtitle,
+		s.download_ai_subtitle, s.ai_subtitle_language
+		FROM page p JOIN video v ON v.id=p.video_id JOIN source s ON s.id=v.source_id
+		WHERE p.id=? AND v.deleted=0 AND v.valid=1`, id).Scan(
+		&page.ID, &page.PID, &page.CID, &page.VideoID, &page.BVID, &page.Title, &page.EpisodeID,
+		&kindRaw, &sourceID, &page.Folder, &page.Path, &page.Status,
+		&page.AudioOnly, &page.M4AOnly, &page.Flat, &page.Enabled,
+		&page.Charge, &page.ChargeAllowed, &filter, &globalFilter,
+		&page.DownloadCover, &page.DownloadNFO, &page.DownloadDanmaku, &page.DownloadSubtitle,
+		&page.DownloadAISubtitle, &page.AISubtitleLanguage)
 	if err != nil {
 		return page, err
+	}
+	kind := ScanSourceKind(kindRaw)
+	page.EpisodeType = kind.EpisodeType()
+	switch kind {
+	case CollectionKind:
+		page.CollectionID = sourceID
+	case SubmissionKind:
+		page.SubmissionID = sourceID
 	}
 	page.Filter = decodeStreamFilter(filter)
 	if page.Filter == nil {
@@ -342,22 +346,15 @@ func (db *DB) QueueAutomaticPageDownloads(ctx context.Context, job Task, kind Sc
 	if err := fenceCatalogWrite(ctx, tx, job); err != nil {
 		return err
 	}
-	legacyPolicy := ""
-	if db.LegacyCatalog {
-		legacyPolicy = " AND v.auto_download=1"
+	identityColumn := "bvid"
+	if kind.EpisodeType() != 0 {
+		identityColumn = "ep_id"
 	}
-	sourceColumn, identityColumn := kind.videoKey(), "bvid"
-	typeScope := ""
-	args := []any{sourceID, upstreamID, DownloadFavoritePageTask}
-	if episodeType := kind.EpisodeType(); episodeType != 0 {
-		sourceColumn, identityColumn = "source_id", "ep_id"
-		typeScope = " AND v.source_type=f.type AND f.type=?"
-		args = append(args, episodeType)
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT p.id FROM page p JOIN video v ON v.id=p.video_id JOIN `+kind.table()+` f ON f.id=v.`+sourceColumn+`
-		WHERE f.id=? AND v.`+identityColumn+`=? AND f.enabled=1 AND (v.is_charge_video=0 OR f.download_charge_videos=1)
+	rows, err := tx.QueryContext(ctx, `SELECT p.id FROM page p JOIN video v ON v.id=p.video_id JOIN source f ON f.id=v.source_id
+		WHERE f.id=? AND f.kind=? AND v.`+identityColumn+`=? AND f.enabled=1 AND (v.is_charge_video=0 OR f.download_charge_videos=1)
 		AND v.deleted=0 AND v.valid=1 AND p.cid>0 AND p.path IS NULL AND NOT EXISTS
-		(SELECT 1 FROM task_queue t WHERE t.task_type=? AND t.dedupe_key=CAST(p.id AS TEXT))`+legacyPolicy+typeScope, args...)
+		(SELECT 1 FROM task_queue t WHERE t.task_type=? AND t.dedupe_key=CAST(p.id AS TEXT))`,
+		sourceID, string(kind), upstreamID, DownloadFavoritePageTask)
 	if err != nil {
 		return err
 	}

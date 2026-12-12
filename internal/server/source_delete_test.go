@@ -22,10 +22,12 @@ func TestDeleteSourceOnlyRemovesOrphansAndRespectsFileChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.SQL.ExecContext(ctx, `
-		INSERT INTO favorite(id,f_id,path,enabled) VALUES(1,42,'media',1),(2,43,'media',1);
-		INSERT INTO collection(id,name,path,enabled) VALUES(1,'retained collection','media',1);
-		INSERT INTO video(id,bvid,name,favorite_id,collection_id) VALUES(1,'a','orphan',1,NULL),
-			(2,'b','retained',1,1),(3,'c','other source',2,NULL);
+		INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES
+			(1,'favorite','42','fav1','media',1,'{"f_id":42}'),
+			(2,'favorite','43','fav2','media',1,'{"f_id":43}'),
+			(3,'collection','1:1:1','retained collection','media',1,'{"s_id":1,"m_id":1,"collection_type":1}');
+		INSERT INTO video(id,bvid,name,source_id) VALUES(1,'a','orphan',1),
+			(2,'b','retained',3),(3,'c','other source',2);
 		INSERT INTO page(id,video_id,pid,cid,path) VALUES(1,1,1,42,'orphan.mp4'),
 			(2,2,1,43,'retained.mp4'),(3,3,1,44,'other.mp4'),(4,1,2,45,'retained.mp4');
 		INSERT INTO task_queue(task_type,task_data,status,public_id,dedupe_key,max_attempts)

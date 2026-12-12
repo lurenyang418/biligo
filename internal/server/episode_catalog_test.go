@@ -15,9 +15,11 @@ func TestEpisodeDiscoveryLoadsSeasonsAndCoursePages(t *testing.T) {
 	if err := db.InitializeCatalog(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SQL.Exec(`INSERT INTO video_source(id,name,path,type,enabled,season_id,download_all_seasons,selected_seasons)
-		VALUES(1,'selected','one',1,1,'101',0,'["101","102"]'),(2,'all','two',1,1,'103',1,'["103"]'),
-		(3,'disabled','three',1,0,'104',0,NULL),(4,'course','four',2,1,'105',0,NULL)`); err != nil {
+	if _, err := db.SQL.Exec(`INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES
+		(1,'bangumi','101','selected','one',1,'{"season_id":"101","download_all_seasons":false,"selected_seasons":["101","102"]}'),
+		(2,'bangumi','103','all','two',1,'{"season_id":"103","download_all_seasons":true,"selected_seasons":["103"]}'),
+		(3,'bangumi','104','disabled','three',0,'{"season_id":"104","download_all_seasons":false}'),
+		(4,'pugv','105','course','four',1,'{"season_id":"105"}')`); err != nil {
 		t.Fatal(err)
 	}
 	currentFetches, courseFetches := 0, 0

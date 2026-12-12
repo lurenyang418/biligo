@@ -37,8 +37,8 @@ func TestDanmakuRefreshRetriesAndPreservesLegacyFile(t *testing.T) {
 	if err := db.InitializeCatalog(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SQL.Exec(`INSERT INTO favorite(id,f_id,name,path,enabled) VALUES(1,42,'fixture','.',1);
-		INSERT INTO video(id,bvid,name,favorite_id) VALUES(1,'BV1abcdefgh2','fixture video',1);
+	if _, err := db.SQL.Exec(`INSERT INTO source(id,kind,external_key,name,path,enabled,meta_json) VALUES(1,'favorite','42','fixture','.',1,'{"f_id":42}');
+		INSERT INTO video(id,bvid,name,source_id) VALUES(1,'BV1abcdefgh2','fixture video',1);
 		INSERT INTO page(id,video_id,pid,cid,name,path,download_status) VALUES(1,1,1,44,'part one','media.mp4',56);
 		INSERT INTO page(id,video_id,pid,cid,name) VALUES(2,1,2,45,'not downloaded');`); err != nil {
 		t.Fatal(err)

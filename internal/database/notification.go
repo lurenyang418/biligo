@@ -74,16 +74,9 @@ func (db *DB) PatchNotificationConfig(ctx context.Context, patch []byte) error {
 		}
 	}
 	now := time.Now().UTC().Format(time.DateTime)
-	if db.LegacyCatalog {
-		now = legacyTimestamp(time.Now().Unix())
-	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO config_items(key_name,value_json,updated_at)
 		VALUES(?,?,?) ON CONFLICT(key_name) DO UPDATE
 		SET value_json=excluded.value_json,updated_at=excluded.updated_at`, notificationKey, string(encoded), now); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO config_changes(key_name,old_value,new_value,changed_at)
-		VALUES (?,CASE WHEN ? THEN '"[redacted]"' ELSE NULL END,'"[redacted]"',?)`, notificationKey, len(raw) > 0, now); err != nil {
 		return err
 	}
 	return tx.Commit()

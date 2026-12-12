@@ -203,9 +203,7 @@ func removeVideoMedia(ctx context.Context, tx *sql.Tx, selected map[int32]bool, 
 
 func removeEmptyMediaParents(ctx context.Context, tx *sql.Tx, root *os.Root, abs string,
 	selected map[int32]bool, targets map[string]bool) error {
-	rows, err := tx.QueryContext(ctx, `SELECT 0,path FROM favorite UNION ALL SELECT 0,path FROM collection
-		UNION ALL SELECT 0,path FROM submission UNION ALL SELECT 0,path FROM watch_later
-		UNION ALL SELECT 0,path FROM video_source UNION ALL SELECT id,path FROM video`)
+	rows, err := tx.QueryContext(ctx, `SELECT 0,path FROM source UNION ALL SELECT id,path FROM video`)
 	if err != nil {
 		return err
 	}
